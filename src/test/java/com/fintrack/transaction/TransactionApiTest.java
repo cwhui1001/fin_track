@@ -1,38 +1,19 @@
 package com.fintrack.transaction;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Map;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.env.Environment;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.web.servlet.MockMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-class TransactionApiTest {
-    @Autowired MockMvc mvc;
-    @Autowired ObjectMapper mapper;
-    @Autowired TransactionRepository repository;
-    @Autowired Environment environment;
-
-    @BeforeEach
-    void cleanDatabase() { repository.deleteAll(); }
-
+class TransactionApiTest extends com.fintrack.FinanceApiTestSupport {
     private String request(String amount) throws Exception {
         return mapper.writeValueAsString(Map.of("description", " Lunch ", "amount", new BigDecimal(amount),
-                "type", "EXPENSE", "transactionDate", "2026-11-07"));
+                "type", "EXPENSE", "transactionDate", "2026-11-07", "categoryId", expenseCategory.getId()));
     }
 
     @Test
@@ -56,8 +37,8 @@ class TransactionApiTest {
 
     @Test
     void paginationHasStableDescendingOrderAndEmptyPages() throws Exception {
-        var first = repository.save(new Transaction("First", new BigDecimal("1.00"), TransactionType.INCOME, LocalDate.now()));
-        var second = repository.save(new Transaction("Second", new BigDecimal("2.00"), TransactionType.EXPENSE, LocalDate.now()));
+        var first = repository.save(new Transaction("First", new BigDecimal("1.00"), TransactionType.INCOME, LocalDate.now(), incomeCategory));
+        var second = repository.save(new Transaction("Second", new BigDecimal("2.00"), TransactionType.EXPENSE, LocalDate.now(), expenseCategory));
         mvc.perform(get("/api/transactions?page=0&size=1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(second.getId()))
                 .andExpect(jsonPath("$.totalElements").value(2)).andExpect(jsonPath("$.totalPages").value(2));
@@ -80,7 +61,7 @@ class TransactionApiTest {
         mvc.perform(post("/api/transactions").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.description").exists())
                 .andExpect(jsonPath("$.errors.amount").exists()).andExpect(jsonPath("$.errors.type").exists())
-                .andExpect(jsonPath("$.errors.transactionDate").exists());
+                .andExpect(jsonPath("$.errors.transactionDate").exists()).andExpect(jsonPath("$.errors.categoryId").exists());
         mvc.perform(post("/api/transactions").contentType("application/json")
                         .content(request("1.00").replace(" Lunch ", "   ")))
                 .andExpect(status().isBadRequest());
@@ -112,7 +93,7 @@ class TransactionApiTest {
 
     @Test
     void invalidUpdateDoesNotChangeExistingTransaction() throws Exception {
-        var transaction = repository.save(new Transaction("Original", new BigDecimal("5.00"), TransactionType.INCOME, LocalDate.now()));
+        var transaction = repository.save(new Transaction("Original", new BigDecimal("5.00"), TransactionType.INCOME, LocalDate.now(), incomeCategory));
         mvc.perform(put("/api/transactions/" + transaction.getId()).contentType("application/json").content(request("-1")))
                 .andExpect(status().isBadRequest());
         assertThat(repository.findById(transaction.getId()).orElseThrow().getDescription()).isEqualTo("Original");
