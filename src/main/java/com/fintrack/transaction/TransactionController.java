@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.net.URI;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 
 @RestController
 @RequestMapping("/api/transactions")
@@ -24,8 +26,12 @@ public class TransactionController {
 
     @GetMapping
     public TransactionPage list(@RequestParam(defaultValue = "0") @Min(0) int page,
-                                @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return service.list(page, size);
+                                @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+                                @RequestParam(required = false) @Positive Long categoryId,
+                                @RequestParam(required = false) TransactionType type,
+                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        return service.list(page, size, new TransactionFilter(categoryId, type, fromDate, toDate));
     }
 
     @GetMapping("/{id}")

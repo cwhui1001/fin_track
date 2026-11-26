@@ -1,7 +1,11 @@
 package com.fintrack.transaction;
 
+import com.fintrack.category.Category;
+import com.fintrack.category.CategoryService;
 import com.fintrack.exception.TransactionNotFoundException;
-import com.fintrack.transaction.dto.*;
+import com.fintrack.transaction.dto.TransactionPage;
+import com.fintrack.transaction.dto.TransactionRequest;
+import com.fintrack.transaction.dto.TransactionResponse;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -11,20 +15,31 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class TransactionService {
     private final TransactionRepository repository;
+    private final CategoryService categoryService;
 
-    public TransactionService(TransactionRepository repository) {
+    public TransactionService(TransactionRepository repository, CategoryService categoryService) {
         this.repository = repository;
+        this.categoryService = categoryService;
     }
 
     @Transactional
     public TransactionResponse create(TransactionRequest request) {
+        Category category = categoryService.requireType(request.categoryId(), request.type());
         Transaction transaction = new Transaction(request.description(), request.amount(),
-                request.type(), request.transactionDate());
+                request.type(), request.transactionDate(), category);
         return TransactionResponse.from(repository.save(transaction));
     }
 
-    public TransactionPage list(int page, int size) {
-        var result = repository.findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
+    public TransactionPage list(int page, int size, TransactionFilter filter) {
+        return list(page, size, filter, Sort.by(Sort.Direction.DESC, "id"));
+    }
+
+    public TransactionPage recent(int page, int size, TransactionFilter filter) {
+        return list(page, size, filter, Sort.by(Sort.Direction.DESC, "transactionDate", "id"));
+    }
+
+    private TransactionPage list(int page, int size, TransactionFilter filter, Sort sort) {
+        var result = repository.findAll(filter.specification(), PageRequest.of(page, size, sort));
         return new TransactionPage(result.map(TransactionResponse::from).getContent(), page, size,
                 result.getTotalElements(), result.getTotalPages());
     }
@@ -36,7 +51,8 @@ public class TransactionService {
     @Transactional
     public TransactionResponse update(Long id, TransactionRequest request) {
         Transaction transaction = find(id);
-        transaction.update(request.description(), request.amount(), request.type(), request.transactionDate());
+        Category category = categoryService.requireType(request.categoryId(), request.type());
+        transaction.update(request.description(), request.amount(), request.type(), request.transactionDate(), category);
         return TransactionResponse.from(transaction);
     }
 

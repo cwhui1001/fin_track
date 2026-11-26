@@ -1,5 +1,6 @@
 package com.fintrack.transaction;
 
+import com.fintrack.category.Category;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,18 +25,25 @@ public class Transaction {
     @Column(name = "transaction_date", nullable = false)
     private LocalDate transactionDate;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "category_id", nullable = false)
+    private Category category;
+
     protected Transaction() { }
 
-    public Transaction(String description, BigDecimal amount, TransactionType type, LocalDate transactionDate) {
-        update(description, amount, type, transactionDate);
+    public Transaction(String description, BigDecimal amount, TransactionType type, LocalDate transactionDate, Category category) {
+        update(description, amount, type, transactionDate, category);
     }
 
-    public void update(String description, BigDecimal amount, TransactionType type, LocalDate transactionDate) {
+    public void update(String description, BigDecimal amount, TransactionType type, LocalDate transactionDate, Category category) {
         this.description = description.trim();
         this.amount = amount;
         this.type = type;
         this.transactionDate = transactionDate;
+        this.category = category;
     }
+
+    public Category getCategory() { return category; }
 
     public Long getId() { return id; }
     public String getDescription() { return description; }
