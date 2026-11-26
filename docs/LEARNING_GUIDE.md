@@ -78,3 +78,62 @@ For startup failures, inspect the first underlying cause: missing environment va
 Executed the Maven wrapper's `clean verify` lifecycle on Java 21: **28 tests passed**, with no failures, errors, or skipped tests. The executable JAR was built successfully. The tests ran the Flyway migration and Hibernate schema validation against H2. A live MySQL run was unavailable because the local Docker engine was not running; use the README's dedicated MySQL test database procedure to verify that environment.
 
 The development machine's default `JAVA_HOME` points to Java 17. A Java 21 SDK was downloaded into the ignored `.tools/` directory for verification. Set `JAVA_HOME` to an installed JDK 21 before using the normal README commands; the project targets Java 21 regardless of the machine default.
+
+## Milestone 2: finance features
+
+### New files and changed responsibilities
+
+| Files under `src/main/java/com/fintrack/` | Responsibility |
+| --- | --- |
+| `category/Category.java`, `CategoryRepository.java` | Store names/types and query duplicates, lists, and usage counts |
+| `category/CategoryService.java`, `CategoryController.java`, `category/dto/*` | Category CRUD, validation, type checks, and response records |
+| `transaction/TransactionFilter.java` | Combine optional category/type/date predicates for paginated queries |
+| Existing transaction entity, DTOs, repository, service, controller | Require a matching category; include category DTOs; expose filters and financial aggregate queries |
+| `budget/Budget.java`, `BudgetRepository.java` | Store one limit for an expense category and calendar month |
+| `budget/BudgetService.java`, `BudgetController.java`, `BudgetStatus.java`, `budget/dto/*` | Budget CRUD, duplicate checks, spending/progress calculations, status, and pagination |
+| `dashboard/DashboardService.java`, `DashboardController.java`, `dashboard/dto/*` | Compose actual income/expense sums into summaries, monthly series, category spending, recent transactions, and budget progress |
+| `exception/ResourceNotFoundException.java`, `ConflictException.java`, `InvalidRequestException.java` | Shared 404, 409, and 400 business errors handled by the existing advice |
+
+Resource additions: `db/migration/V2__add_categories.sql` and `V3__add_budgets.sql`. V1 is unchanged. Tests add shared `FinanceApiTestSupport`, category/budget/dashboard API suites, transaction category/filter tests, and a migration-preservation test. Existing transaction tests now supply categories; their original precision/CRUD/validation coverage remains.
+
+### Relationships and database rules
+
+Many transactions belong to one category, and many monthly budgets may belong to the same expense category. Each entity maps this with `@ManyToOne(fetch = LAZY)` and `@JoinColumn(name = "category_id")`. There is no cascade delete: deleting a category must never silently delete financial records. Services map entities to DTOs inside their transaction, so lazy category data is available even with Open Session in View disabled. Paginated entity graphs fetch categories with list results.
+
+A foreign key is a database rule requiring the referenced category to exist. The transaction foreign key uses `(category_id, type)`, preventing an income row from using an expense category even through direct SQL. Budgets use a fixed `category_type = EXPENSE` column and the same composite reference. The unique `(id,type)` key on categories supports these foreign keys.
+
+Other constraints protect case-normalized category names within a type and unique category/year/month budgets. Services provide readable errors before writing; database constraints also protect concurrent requests. Conflicts return 409. A used category can be renamed, but its type cannot change until its financial references are removed.
+
+V2 first creates all 13 requested categories, adds a temporarily nullable transaction category, and backfills existing rows using Other Income or Other. Only then does it apply NOT NULL and the foreign key. Amounts, descriptions, IDs, dates, and types are preserved. V3 adds budgets without changing old transactions. Indexes support category/date/type and budget period filters.
+
+### Queries, transactions, and calculations
+
+`JpaSpecificationExecutor` accepts dynamically combined predicates: only supplied category, type, and date filters are included. The existing page wrapper and size limit remain. Transaction lists sort by ID descending; recent transactions sort by financial date descending, then ID to break ties.
+
+JPQL `SUM` runs in the database, so services do not load every transaction to add amounts. `COALESCE` converts an empty sum into zero. Repository projection interfaces fetch only the grouped month/category totals needed by charts.
+
+For each budget, `YearMonth.atDay(1)` and `atEndOfMonth()` define inclusive boundaries. Because transaction dates are `LocalDate`, the last day includes the whole calendar day without time-zone conversion. February and leap years are handled by Java. Only persisted expenses matching that category and month count.
+
+`BigDecimal` handles amounts, subtraction, division, and percentages. Monetary inputs reject excess decimal places. Percentage division explicitly uses scale 2 and `RoundingMode.HALF_UP`. Remaining budget is allowed to be negative. Status compares original amounts with `limit * 0.80` and the full limit before rounding: 79.9999% displayed as 80.00% still has NORMAL status. Exactly 100% is WARNING; strictly more is EXCEEDED.
+
+The dashboard summary gets all-time income and expenses plus the requested month's sums. Net balance and savings subtract expenses from income. Savings rate divides savings by monthly income only when income is positive; otherwise it returns null (unavailable). Negative savings and rates remain visible. Monthly series fill missing months with zero, never invented financial activity. Category shares divide actual monthly spending; independently rounded shares may total slightly above/below 100%.
+
+Budget progress delegates to `BudgetService`; recent transactions delegate to `TransactionService`. This keeps the dashboard orchestration separate from feature rules and reuses pagination. No summary or budget totals are stored, so editing/deleting a transaction changes the next calculation.
+
+### Example request flows
+
+1. `GET /api/categories?type=EXPENSE` returns actual category IDs. POST a transaction with a selected `categoryId`: the controller validates it, the service checks matching types, JPA inserts the relationship, and the response includes a category DTO. Missing categories return 404; a type mismatch returns 400.
+2. POST `/api/budgets` with `categoryId`, `year`, `month`, and `limitAmount`: the service confirms EXPENSE, prevents a duplicate period, saves, sums that month's expenses, and returns progress.
+3. `GET /api/dashboard/summary?year=2026&month=11` calls database sums and returns all-time totals plus November figures. Dashboard endpoints never return JPA entities.
+
+New transaction requests require categoryId; pre-existing rows receive categories automatically during migration. See the README for all payloads, endpoint filters, and copy-paste examples.
+
+### Testing and debugging
+
+Run `.\mvnw.cmd clean verify` with Java 21 for H2. To run on MySQL, use the README's isolated `TEST_DB_*` settings. The API test base deletes only test data and refuses MySQL database names without `_test`. It clears budgets before transactions before categories to respect foreign keys.
+
+`FinanceMigrationTest` independently creates the V1 schema, inserts old-style rows, and upgrades to V3. It checks amounts, descriptions, IDs, all default category names, backfill, foreign keys, uniqueness, and CHECK constraints. Set `MIGRATION_TEST_DB_URL` to a second, newly created empty MySQL test schema to run that scenario on the real engine; do not reuse it for another migration-test run.
+
+Milestone 2 verification: all 96 tests passed on H2, and all 96 passed on Docker MySQL 8.0. An initial MySQL-only test assertion assumed H2's exception subtype; it was corrected to verify the named CHECK constraint through the shared JDBC exception base. Both the schema and transaction fingerprint of the configured application database stayed unchanged. No Docker volume was removed and V1 was not modified. A packaged-JAR smoke test passed real HTTP CRUD flows and all five dashboard endpoints using isolated MySQL test data. Test schemas were created separately and retained; startup of the normal application will migrate its configured database.
+
+For 400, inspect required fields, category/type matching, supported year ranges, and date ordering. For 409, inspect duplicates or category references. For unexpected schema startup errors, check Flyway's first failing SQL and `ddl-auto: validate`; do not enable Hibernate schema updates to hide a migration problem. Never log credentials or financial request bodies. Authentication and ownership checks are still required before deployment.
