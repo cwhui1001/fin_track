@@ -1,5 +1,6 @@
 package com.fintrack.budget;
 
+import com.fintrack.security.CurrentUser;
 import com.fintrack.budget.dto.BudgetPage;
 import com.fintrack.budget.dto.BudgetRequest;
 import com.fintrack.budget.dto.BudgetResponse;
@@ -30,12 +31,14 @@ public class BudgetService {
     private final BudgetRepository repository;
     private final CategoryService categoryService;
     private final TransactionRepository transactionRepository;
+    private final CurrentUser currentUser;
 
     public BudgetService(BudgetRepository repository, CategoryService categoryService,
-                         TransactionRepository transactionRepository) {
+                         TransactionRepository transactionRepository, CurrentUser currentUser) {
         this.repository = repository;
         this.categoryService = categoryService;
         this.transactionRepository = transactionRepository;
+        this.currentUser = currentUser;
     }
 
     @Transactional
@@ -50,8 +53,10 @@ public class BudgetService {
     public BudgetResponse get(Long id) { return response(find(id)); }
 
     public BudgetPage list(int page, int size, Integer year, Integer month, Long categoryId) {
+        Long ownerId = currentUser.id();
         Specification<Budget> specification = (root, query, builder) -> {
             var predicates = new ArrayList<Predicate>();
+            predicates.add(builder.equal(root.get("owner").get("id"), ownerId));
             if (year != null) predicates.add(builder.equal(root.get("year"), year));
             if (month != null) predicates.add(builder.equal(root.get("month"), month));
             if (categoryId != null) predicates.add(builder.equal(root.get("category").get("id"), categoryId));
@@ -79,19 +84,19 @@ public class BudgetService {
     }
 
     private Budget find(Long id) {
-        return repository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Budget", id));
+        return repository.findByIdAndOwnerId(id, currentUser.id()).orElseThrow(() -> new ResourceNotFoundException("Budget", id));
     }
 
     private void checkDuplicate(BudgetRequest request, Long excludedId) {
-        if (repository.existsByCategoryIdAndYearAndMonthAndIdNot(
-                request.categoryId(), request.year(), request.month(), excludedId)) {
+        if (repository.existsByOwnerIdAndCategoryIdAndYearAndMonthAndIdNot(
+                currentUser.id(), request.categoryId(), request.year(), request.month(), excludedId)) {
             throw new ConflictException("A budget already exists for this category, month, and year");
         }
     }
 
     private BudgetResponse response(Budget budget) {
         YearMonth period = YearMonth.of(budget.getYear(), budget.getMonth());
-        BigDecimal spent = transactionRepository.sumAmount(TransactionType.EXPENSE, budget.getCategory().getId(),
+        BigDecimal spent = transactionRepository.sumAmount(currentUser.id(), TransactionType.EXPENSE, budget.getCategory().getId(),
                 period.atDay(1), period.atEndOfMonth()).setScale(2, RoundingMode.HALF_UP);
         BigDecimal limit = budget.getLimitAmount().setScale(2, RoundingMode.HALF_UP);
         BigDecimal utilization = spent.multiply(HUNDRED).divide(limit, 2, RoundingMode.HALF_UP);

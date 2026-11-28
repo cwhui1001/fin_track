@@ -1,5 +1,6 @@
 package com.fintrack.category;
 
+import com.fintrack.security.CurrentUser;
 import com.fintrack.category.dto.CategoryRequest;
 import com.fintrack.category.dto.CategoryResponse;
 import com.fintrack.exception.ConflictException;
@@ -17,14 +18,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class CategoryService {
     private final CategoryRepository repository;
 
-    public CategoryService(CategoryRepository repository) {
+    private final CurrentUser currentUser;
+
+    public CategoryService(CategoryRepository repository, CurrentUser currentUser) {
         this.repository = repository;
+        this.currentUser = currentUser;
     }
 
     public List<CategoryResponse> list(TransactionType type) {
         List<Category> categories = type == null
-                ? repository.findAll(Sort.by("type", "name", "id"))
-                : repository.findByTypeOrderByNameAscIdAsc(type);
+                ? repository.findAllByOwnerId(currentUser.id(), Sort.by("type", "name", "id"))
+                : repository.findByOwnerIdAndTypeOrderByNameAscIdAsc(currentUser.id(), type);
         return categories.stream().map(CategoryResponse::from).toList();
     }
 
@@ -35,13 +39,13 @@ public class CategoryService {
     @Transactional
     public CategoryResponse create(CategoryRequest request) {
         checkDuplicate(request, 0L);
-        return CategoryResponse.from(repository.saveAndFlush(new Category(request.name(), request.type())));
+        return CategoryResponse.from(repository.saveAndFlush(new Category(request.name(), request.type(), currentUser.entity())));
     }
 
     @Transactional
     public CategoryResponse update(Long id, CategoryRequest request) {
         Category category = find(id);
-        if (category.getType() != request.type() && repository.countUsages(id) > 0) {
+        if (category.getType() != request.type() && repository.countUsages(id, currentUser.id()) > 0) {
             throw new ConflictException("Cannot change the type of a category used by transactions or budgets");
         }
         checkDuplicate(request, id);
@@ -53,7 +57,7 @@ public class CategoryService {
     @Transactional
     public void delete(Long id) {
         Category category = find(id);
-        if (repository.countUsages(id) > 0) {
+        if (repository.countUsages(id, currentUser.id()) > 0) {
             throw new ConflictException("Cannot delete a category used by transactions or budgets");
         }
         repository.delete(category);
@@ -69,12 +73,12 @@ public class CategoryService {
     }
 
     private Category find(Long id) {
-        return repository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Category", id));
+        return repository.findByIdAndOwnerId(id, currentUser.id()).orElseThrow(() -> new ResourceNotFoundException("Category", id));
     }
 
     private void checkDuplicate(CategoryRequest request, Long excludedId) {
         String key = request.name().trim().toLowerCase(Locale.ROOT);
-        if (repository.existsByNameKeyAndTypeAndIdNot(key, request.type(), excludedId)) {
+        if (repository.existsByOwnerIdAndNameKeyAndTypeAndIdNot(currentUser.id(), key, request.type(), excludedId)) {
             throw new ConflictException("A category with this name and type already exists");
         }
     }

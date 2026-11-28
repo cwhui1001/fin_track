@@ -17,9 +17,10 @@ public record TransactionFilter(Long categoryId, TransactionType type, LocalDate
         }
     }
 
-    public Specification<Transaction> specification() {
+    public Specification<Transaction> specification(Long ownerId) {
         return (root, query, builder) -> {
             var predicates = new ArrayList<Predicate>();
+            predicates.add(builder.equal(root.get("owner").get("id"), ownerId));
             if (categoryId != null) predicates.add(builder.equal(root.get("category").get("id"), categoryId));
             if (type != null) predicates.add(builder.equal(root.get("type"), type));
             if (fromDate != null) predicates.add(builder.greaterThanOrEqualTo(root.get("transactionDate"), fromDate));

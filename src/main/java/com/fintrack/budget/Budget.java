@@ -1,6 +1,7 @@
 package com.fintrack.budget;
 
 import com.fintrack.category.Category;
+import com.fintrack.user.User;
 import com.fintrack.transaction.TransactionType;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -30,9 +31,14 @@ public class Budget {
     @Column(name = "limit_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal limitAmount;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", updatable = false)
+    private User owner;
+
     protected Budget() { }
 
     public Budget(Category category, int year, int month, BigDecimal limitAmount) {
+        this.owner = category.getOwner();
         update(category, year, month, limitAmount);
     }
 
@@ -43,6 +49,7 @@ public class Budget {
         this.limitAmount = limitAmount;
     }
 
+    public User getOwner() { return owner; }
     public Long getId() { return id; }
     public Category getCategory() { return category; }
     public int getYear() { return year; }

@@ -1,6 +1,10 @@
 package com.fintrack.category;
 
 import com.fintrack.transaction.TransactionType;
+import com.fintrack.user.User;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -28,9 +32,14 @@ public class Category {
     @Column(nullable = false, length = 10)
     private TransactionType type;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", updatable = false)
+    private User owner;
+
     protected Category() { }
 
-    public Category(String name, TransactionType type) {
+    public Category(String name, TransactionType type, User owner) {
+        this.owner = owner;
         update(name, type);
     }
 
@@ -40,6 +49,7 @@ public class Category {
         this.type = type;
     }
 
+    public User getOwner() { return owner; }
     public Long getId() { return id; }
     public String getName() { return name; }
     public TransactionType getType() { return type; }

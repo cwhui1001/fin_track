@@ -1,5 +1,6 @@
 package com.fintrack.dashboard;
 
+import com.fintrack.security.CurrentUser;
 import com.fintrack.budget.BudgetService;
 import com.fintrack.budget.dto.BudgetPage;
 import com.fintrack.dashboard.dto.CategorySpendingResponse;
@@ -31,12 +32,14 @@ public class DashboardService {
     private final TransactionRepository repository;
     private final TransactionService transactionService;
     private final BudgetService budgetService;
+    private final CurrentUser currentUser;
 
     public DashboardService(TransactionRepository repository, TransactionService transactionService,
-                            BudgetService budgetService) {
+                            BudgetService budgetService, CurrentUser currentUser) {
         this.repository = repository;
         this.transactionService = transactionService;
         this.budgetService = budgetService;
+        this.currentUser = currentUser;
     }
 
     public FinancialSummaryResponse summary(Integer year, Integer month) {
@@ -52,7 +55,7 @@ public class DashboardService {
 
     public List<MonthlySummaryResponse> monthly(Integer requestedYear) {
         int year = requestedYear == null ? Year.now().getValue() : requestedYear;
-        var totals = repository.monthlyAmounts(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
+        var totals = repository.monthlyAmounts(currentUser.id(), LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
         Map<Integer, BigDecimal> incomes = new HashMap<>();
         Map<Integer, BigDecimal> expenses = new HashMap<>();
         for (var total : totals) {
@@ -71,7 +74,7 @@ public class DashboardService {
 
     public List<CategorySpendingResponse> spendingByCategory(Integer year, Integer month) {
         YearMonth period = period(year, month);
-        var amounts = repository.spendingByCategory(period.atDay(1), period.atEndOfMonth());
+        var amounts = repository.spendingByCategory(currentUser.id(), period.atDay(1), period.atEndOfMonth());
         BigDecimal total = amounts.stream().map(TransactionRepository.CategoryAmount::getTotal)
                 .reduce(ZERO, BigDecimal::add);
         return amounts.stream().map(amount -> new CategorySpendingResponse(
@@ -90,7 +93,7 @@ public class DashboardService {
     }
 
     private BigDecimal sum(TransactionType type, LocalDate fromDate, LocalDate toDate) {
-        return repository.sumAmount(type, null, fromDate, toDate).setScale(2, RoundingMode.HALF_UP);
+        return repository.sumAmount(currentUser.id(), type, null, fromDate, toDate).setScale(2, RoundingMode.HALF_UP);
     }
 
     private BigDecimal savingsRate(BigDecimal income, BigDecimal expenses) {

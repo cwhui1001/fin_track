@@ -1,6 +1,7 @@
 package com.fintrack.transaction;
 
 import com.fintrack.category.Category;
+import com.fintrack.security.CurrentUser;
 import com.fintrack.category.CategoryService;
 import com.fintrack.exception.TransactionNotFoundException;
 import com.fintrack.transaction.dto.TransactionPage;
@@ -16,10 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class TransactionService {
     private final TransactionRepository repository;
     private final CategoryService categoryService;
+    private final CurrentUser currentUser;
 
-    public TransactionService(TransactionRepository repository, CategoryService categoryService) {
+    public TransactionService(TransactionRepository repository, CategoryService categoryService, CurrentUser currentUser) {
         this.repository = repository;
         this.categoryService = categoryService;
+        this.currentUser = currentUser;
     }
 
     @Transactional
@@ -39,7 +42,7 @@ public class TransactionService {
     }
 
     private TransactionPage list(int page, int size, TransactionFilter filter, Sort sort) {
-        var result = repository.findAll(filter.specification(), PageRequest.of(page, size, sort));
+        var result = repository.findAll(filter.specification(currentUser.id()), PageRequest.of(page, size, sort));
         return new TransactionPage(result.map(TransactionResponse::from).getContent(), page, size,
                 result.getTotalElements(), result.getTotalPages());
     }
@@ -62,6 +65,6 @@ public class TransactionService {
     }
 
     private Transaction find(Long id) {
-        return repository.findById(id).orElseThrow(() -> new TransactionNotFoundException(id));
+        return repository.findByIdAndOwnerId(id, currentUser.id()).orElseThrow(() -> new TransactionNotFoundException(id));
     }
 }
