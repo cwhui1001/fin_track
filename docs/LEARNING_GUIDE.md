@@ -225,3 +225,70 @@ Production deployment still needs HTTPS, rate limiting, recovery/email verificat
 Executed Java 21 clean verify: 144 tests passed on H2. Executed verify against Docker MySQL 8.0 with separate API, finance-migration, and ownership-migration test schemas: all 144 passed, with zero failures/errors/skips. The executable JAR built successfully. A real HTTP smoke test using two synthetic accounts confirmed anonymous 401s, CSRF 403s, HttpOnly/SameSite cookies, session-ID rotation, registration/login/profile updates, cross-user 404s, isolated financial totals, logout invalidation and rejected CORS origins. The embedded-server test separately verified Secure/HttpOnly/SameSite=Strict configuration.
 
 V1-V3 remain unchanged. Application schema/record fingerprints were identical before and after isolated MySQL verification. Test schemas were retained; no existing volume/database was reset and no Git commits or pushes were executed. Normal startup will apply V4 and quarantine legacy records as documented.
+
+## Milestone 4 - Frontend and API integration
+
+### Files and responsibilities
+
+| Location | Purpose |
+| --- | --- |
+| frontend/package.json, package-lock.json, tsconfig.json, next.config.ts, postcss.config.mjs, eslint.config.mjs, components.json | Reproducible Next/TypeScript/Tailwind setup and source-owned UI conventions |
+| frontend/.env.example, .gitignore | Server-only backend URL template; exclude credentials and generated output |
+| frontend/src/app/layout.tsx, globals.css, icon.svg | Shared document, self-hosted typography, emerald theme tokens and icon |
+| frontend/src/app/(auth)/* | Public login/registration pages and authentication layout |
+| frontend/src/app/(app)/* | Protected workspace layout and thin route pages for five screens |
+| frontend/src/app/api/[...path]/route.ts, src/lib/proxy.ts | Server route forwarding allowlisted API requests/cookies/CSRF to Spring |
+| frontend/src/lib/api.ts, contracts.ts, validation.ts, format.ts, utils.ts | Typed requests, runtime response validation, form rules, exact MYR/date formatting and class composition |
+| frontend/src/components/providers.tsx, auth/auth-provider.tsx, layout/app-shell.tsx | Query/theme context, current session state, navigation and account controls |
+| frontend/src/hooks/use-finance.ts | Owner-scoped finance query keys and shared invalidation |
+| frontend/src/components/ui/*, common/* | Reusable Radix dialogs, buttons, forms, states, confirmations, month picker and pagination |
+| frontend/src/components/auth/*, dashboard/*, transactions/*, categories/*, budgets/*, settings/* | Interactive feature screens/forms and real charts |
+| frontend/tests/*, vitest.config.ts, playwright.config.ts | Unit/component/API tests and real full-stack browser workflows |
+| src/main/java/com/fintrack/transaction/TransactionController.java, TransactionFilter.java, TransactionService.java | Backward-compatible description search and server sorting |
+| src/test/java/com/fintrack/transaction/TransactionSearchSortTest.java | Search, wildcard escaping, sorting, validation and ownership regression tests |
+
+Root README contains startup, environment and test commands. App error/not-found pages provide useful recovery links. No database migrations changed.
+
+### App Router, React and TypeScript
+
+Next's App Router maps folders to URLs: dashboard/page.tsx serves /dashboard. A layout wraps related pages; route groups named (app)/(auth) organize code without appearing in URLs. Root page redirects to the dashboard. The dynamic api/[...path] route captures API path segments and runs on the Node server.
+
+React components are reusable functions returning JSX. Props pass data/callbacks down; useState stores local form/dialog/filter state. Client components opt in with "use client" for events and hooks. Context providers share auth/theme/query state across screens. The protected layout waits for /auth/me before rendering financial content, but backend authorization still decides access on every request.
+
+TypeScript interfaces/types describe DTOs and props during development. They do not validate a network response at runtime: Zod schemas check API payloads and form submissions. React Hook Form tracks fields and errors; zodResolver connects the schema. A mutation displays backend field/conflict errors without dismissing the form. Delete confirmations stay open when deletion fails.
+
+### Request flow and session handling
+
+```text
+Browser form -> React Hook Form + Zod -> typed API client
+  -> fetch /api/... with same-origin session cookie and CSRF header
+  -> Next API route -> fixed-upstream proxy
+  -> Spring Security authenticates session and checks CSRF
+  -> controller validates DTO -> service verifies owner -> repository -> MySQL
+  -> response DTO -> proxy relays cookie headers -> Zod validates response
+  -> TanStack Query invalidates finance queries -> visible screens refresh
+```
+
+BACKEND_URL is server-only. The proxy rejects unsupported paths/foreign write origins, forwards only needed headers and preserves multiple Set-Cookie headers. It does not create identities or skip Spring's security. Because the browser talks to its own origin, default backend CORS need not change.
+
+Login rotates the backend session; the client clears its old in-memory CSRF value and fetches another before the next write. Logout/expiry clear query caches. User IDs prefix finance query keys, preventing one account's cached totals appearing for another. Auth tokens/passwords never enter localStorage; theme preference may. A CSRF error clears the token and asks for a deliberate retry, rather than automatically replaying a financial mutation.
+
+TanStack Query useQuery handles cached reads/loading/errors. useMutation handles writes; successful writes invalidate the current owner's finance queries. Query keys include filters/month/page so different views do not overwrite one another. Read failures have limited retries; mutations have none. Backend 401s trigger sign-in, while invalid login/current-password errors remain actionable form errors.
+
+### Financial values and backend additions
+
+Java BigDecimal remains authoritative. Monetary inputs are decimal strings with up to 17 integer digits and two fractional digits; lossless-json retains numeric response text when ordinary JavaScript parsing would lose cents. Intl.NumberFormat formats exact MYR strings. Recharts uses numeric coordinates only for drawing; displayed totals/percentages/statuses come from Spring. The budget bar clamps its visual width at 100%, while retaining the backend's actual percentage and NORMAL/WARNING/EXCEEDED status.
+
+TransactionController adds optional search/sortBy/direction request parameters. Jakarta @Size bounds search; Spring converts Sort.Direction and rejects invalid enums. TransactionFilter's JPA Specification combines owner and existing filters with a lower-case description LIKE. It escapes %, _ and backslash so typed text searches literally. TransactionService accepts only known sortable fields, maps date to transactionDate and adds ID ordering for stable pages. Existing overloads/default id/DESC behavior are retained. No SQL or property path comes directly from unchecked user input.
+
+### Run, test and debug
+
+Follow README's two-terminal startup: Java 21/Spring on 127.0.0.1:8081 and Node 24/Next on 127.0.0.1:3000, with Docker MySQL on 3307. Register, add a category and expense, create a budget for that month, and verify dashboard updates. Category icons are presentation choices because existing DTOs do not store them.
+
+Execute frontend lint, typecheck, test and build scripts. Unit tests isolate browser components/APIs; Playwright uses real Spring/MySQL sessions and must target a dedicated test schema. README shows separate test ports and database. Java tests still run through Maven and enforce cross-user isolation. Tests do not replace real application endpoints.
+
+Common issues: a 503 means Next cannot reach Spring; 401 means sign-in/expiry; 403 often means stale CSRF; 409 explains a duplicate or referenced category. Empty dashboard cards must be distinguished from loading/error states. Month filters use local calendar dates to avoid UTC shifting dates. Keep Java 21 selected in Maven and use a supported Node release. Do not overwrite existing env files or reset the Docker volume to fix credentials.
+
+Verification executed: 149 backend tests on H2 and 149 on isolated MySQL, 37 frontend unit/component tests, five real browser workflows, clean lint/TypeScript and successful production build. Browser coverage includes mobile/desktop, light/dark, CRUD/dashboard, CSRF, expired sessions and account switching. Application database fingerprints stayed unchanged during backend MySQL tests. Build output, SDKs, env credentials and browser artifacts remain ignored. No commits or pushes were executed.
+
+Registration origin fix: Next development requests can use localhost internally while the browser uses 127.0.0.1. The proxy compares the browser Origin with the incoming Host (or explicit FRONTEND_ORIGIN), ignores forwarded-host headers and still rejects foreign origins. Seven proxy tests cover this behavior. Verified a valid same-origin/CSRF request reaches backend field validation (400 for an empty body), while a foreign origin remains 403. All 37 frontend tests passed; no test account was created in the application database for this check.

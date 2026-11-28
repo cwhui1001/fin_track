@@ -1,6 +1,6 @@
-# FinTrack - Milestone 3
+# FinTrack - Milestone 4
 
-Personal finance REST API using Java 21, Spring Boot, Spring Data JPA, Maven, MySQL 8, and Flyway. Includes categorized transactions, monthly expense budgets, and real-data financial dashboards. Includes session-based authentication, CSRF protection, and per-user financial isolation. The frontend remains a future milestone.
+Personal finance REST API using Java 21, Spring Boot, Spring Data JPA, Maven, MySQL 8, and Flyway. Includes categorized transactions, monthly expense budgets, and real-data financial dashboards. Includes session-based authentication, CSRF protection, and per-user financial isolation. Includes a responsive Next.js frontend with authenticated finance workflows.
 
 ## Run locally
 
@@ -124,9 +124,9 @@ Remove-Variable password,securePassword,registerBody,loginBody,profileBody
 
 The finance examples below must now also use `-WebSession $browser` for reads and both `-WebSession $browser -Headers $headers` for writes, while logged in. Retrieve your own category IDs; no client-supplied user ID is accepted as ownership proof.
 
-### Future Next.js integration and deployment
+### Optional direct API access and deployment
 
-Prefer one browser origin (for example, a reverse proxy serving Next.js and /api from one HTTPS site). For a separate local frontend, explicitly allow its exact origin in the Java process:
+Milestone 4 uses a same-origin Next API proxy (see frontend startup below), so no backend CORS change is needed. If a different client calls Spring directly across browser origins, explicitly allow its exact origin in the Java process:
 
 ```powershell
 $env:CORS_ALLOWED_ORIGINS = 'http://localhost:3000'
@@ -324,3 +324,103 @@ Reports are in `target/surefire-reports`. Milestone 3 verification on Java 21: *
 See [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md) for architecture and beginner Java/JPA explanations.
 
 Implementation references: [Spring Security 6.5 session persistence](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html) and [CSRF protection](https://docs.spring.io/spring-security/reference/6.5/servlet/exploits/csrf.html).
+
+## Frontend and full-stack startup (Milestone 4)
+
+The separate `frontend/` app uses Next.js App Router, TypeScript, Tailwind 4, source-owned shadcn/ui-style Radix components, Lucide, Recharts, React Hook Form, Zod and TanStack Query. Fonts are served locally from the DM Sans package. Dashboard, Transactions, Categories, Budgets and Settings support mobile navigation and light/dark/system themes.
+
+### Start both processes
+
+1. Start MySQL and Spring Boot using **Run locally** above, with Java 21 and `SERVER_PORT=8081`. Keep that terminal running.
+2. In another PowerShell terminal at the repository root, use **Node.js 24 LTS** (supported engine: >=22.13.0). Check `node --version` and `npm --version`. If using the already downloaded, ignored local SDK:
+
+```powershell
+$nodeDirectory = (Resolve-Path '.tools/node-v24.22.3-win-x64').Path
+$env:Path = "$nodeDirectory;$env:Path"
+node --version
+Set-Location frontend
+npm ci
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm run dev
+```
+
+With an installed Node 24, skip the first two lines. The local SDK is a convenience, not a tracked dependency. Open **http://127.0.0.1:3000**, register an account and sign in. Registration seeds your own categories; it does not claim older quarantined records. Keep the same hostname throughout. New accounts start with empty transactions/budgets.
+
+`frontend/.env.local` contains server-only `BACKEND_URL=http://127.0.0.1:8081`; change it if the backend port changes. Optional `FRONTEND_ORIGIN=http://127.0.0.1:3000` pins the allowed browser origin. Restart Next after changing environment variables. No database password belongs in frontend configuration, and BACKEND_URL is deliberately not NEXT_PUBLIC.
+
+For a local production build, run `npm run build` then `npm start` inside frontend. These commands also bind to loopback. A running Next Node server is required for the API proxy; a static export cannot provide it. Stop both terminals with Ctrl+C.
+
+### API communication and session safety
+
+`src/lib/api.ts` sends relative `/api/...` requests with credentials. The Next route `src/app/api/[...path]/route.ts` calls `src/lib/proxy.ts`, which forwards only allowlisted endpoints to the configured Spring backend, carrying cookies and the CSRF header. It relays every Set-Cookie response, rejects foreign browser origins for writes, uses no-store, and returns a useful 503 if Spring is unavailable. Spring remains responsible for authentication, ownership, CSRF validation and financial calculations. Default backend CORS can stay empty: the browser calls its own Next origin.
+
+CSRF is fetched into memory before writes and refreshed after login/logout. A stale-token error clears it and asks the user to retry; financial writes are never automatically replayed. Protected 401s clear cached user data and redirect to login. Invalid login/current-password errors stay on the form. Auth cookies remain HttpOnly; passwords and auth/CSRF tokens are never stored in localStorage. Only theme preference is persisted there.
+
+Query keys contain the authenticated user's ID. Login/logout/account expiry clear the cache; mutations invalidate that owner's finance queries so dashboard totals, transactions, categories and budget progress refresh together.
+
+### Connected endpoints
+
+| Feature | Existing Spring endpoints used |
+| --- | --- |
+| Authentication/profile | GET /api/v1/auth/csrf, POST /api/v1/auth/register, POST /api/v1/auth/login, POST /api/v1/auth/logout, GET /api/v1/auth/me, PUT /api/v1/users/me |
+| Transactions | GET/POST /api/transactions, PUT/DELETE /api/transactions/{id} |
+| Categories | GET/POST /api/categories, PUT/DELETE /api/categories/{id} |
+| Budgets | GET/POST /api/budgets, PUT/DELETE /api/budgets/{id} |
+| Dashboard | GET /api/dashboard/summary, /monthly, /spending-by-category, /recent-transactions, /budget-progress |
+
+Transaction lists retain all existing filters and add optional `search` (literal case-insensitive description substring, max 255 characters), `sortBy` (`id`, `date`, `amount`, `description`, `type`) and `direction` (`ASC`/`DESC`). Defaults remain id/DESC. Search and sorting happen before pagination and always include the owner predicate. Unsupported values return 400.
+
+Amounts remain BigDecimal in Spring. Forms submit exact decimal strings; lossless JSON parsing preserves response cents, including amounts too large for binary JavaScript numbers. MYR formatting uses Intl.NumberFormat; Number conversions are limited to chart geometry. Totals, savings rate, category percentages and budget statuses come from the backend. Category icons are presentational because the backend has no icon/color fields.
+
+### Frontend checks and real browser tests
+
+From `frontend/`:
+
+```powershell
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Unit/component tests cover form validation, exact monetary values, API errors/CSRF, proxy cookie/origin rules, navigation, budget progress, and dashboard loading/errors. Mocked dependencies exist only inside these tests.
+
+Playwright tests call the real app and create synthetic accounts/financial records. **Use a separate test database and separate backend process**, never your personal database. Create an empty `fintrack_browser_test` schema and grant your application user access using the MySQL instructions above. In the terminal that starts the test backend, set:
+
+```powershell
+$env:DB_NAME = 'fintrack_browser_test'
+$env:SERVER_PORT = '8082'
+# Keep JAVA_HOME and matching DB_USERNAME/DB_PASSWORD from local setup.
+.\mvnw.cmd spring-boot:run
+```
+
+In a second terminal, start the test frontend:
+
+```powershell
+Set-Location frontend
+$env:BACKEND_URL = 'http://127.0.0.1:8082'
+$env:FRONTEND_ORIGIN = 'http://127.0.0.1:3001'
+npm run dev -- --port 3001
+```
+
+In a third terminal:
+
+```powershell
+Set-Location frontend
+$env:PLAYWRIGHT_BASE_URL = 'http://127.0.0.1:3001'
+npm run test:e2e
+```
+
+Windows tests use installed Microsoft Edge by default. Set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome; on systems without either, run `npx playwright install chromium` and leave the channel unset on non-Windows. Screenshots/traces and HTML reports go to ignored test-results/playwright-report. The suite leaves synthetic test accounts in its dedicated database. Stop test servers afterwards and remove temporary shell overrides before returning to your normal database.
+
+Milestone 4 verification: **149 backend tests passed on H2 and 149 on Docker MySQL 8.0; 37 frontend tests and five real browser tests passed**. ESLint, TypeScript and the Next production build passed. Browser checks exercised registration/login, transaction/category/budget CRUD, search/sorting, budget warnings/exceeded states, dashboard updates, profile/logout, CSRF rejection, mobile layout, expired sessions and account-cache isolation. Screenshots were checked in light/dark and mobile layouts. MySQL checks used isolated schemas and left the application database unchanged. No Git staging, commits or pushes were performed.
+
+### Frontend troubleshooting
+
+- Next reports 503: start Spring, confirm BACKEND_URL and port, and restart Next after env changes.
+- Java reports class version 65 versus 61: Maven is running Java 17; select JAVA_HOME for Java 21 and check `mvnw.cmd -version`.
+- Protected pages redirect to login: sessions expired or Spring restarted. Sign in again; older anonymous API links correctly return 401.
+- Write fails with CSRF 403: retry after the client refreshes its cached token. Do not disable CSRF or replay payments automatically.
+- Empty account: choose the transaction/budget month and check filters. Legacy NULL-owner rows remain quarantined.
+- Cannot delete a category: delete its transactions/budgets first. Referenced-category conflicts are shown in the confirmation dialog.
+- Keep env files, node_modules, .next, next-env.d.ts, TypeScript build info, browser reports and test screenshots out of Git. Commit only the placeholder .env.example.
