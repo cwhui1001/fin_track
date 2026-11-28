@@ -78,7 +78,7 @@ class DashboardApiTest extends FinanceApiTestSupport {
 
     @Test
     void categorySpendingUsesOnlySelectedMonthExpenses() throws Exception {
-        var travel = categoryRepository.save(new Category("Travel", TransactionType.EXPENSE));
+        var travel = categoryRepository.save(new Category("Travel", TransactionType.EXPENSE, user));
         persist(TransactionType.EXPENSE, "25", "2026-11-01");
         persist(TransactionType.EXPENSE, "75", "2026-11-30", travel);
         persist(TransactionType.EXPENSE, "900", "2026-10-31", travel);

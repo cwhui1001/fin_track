@@ -65,7 +65,7 @@ class BudgetApiTest extends FinanceApiTestSupport {
 
     @Test
     void spendingIncludesOnlyMatchingCategoryAndMonthAndTracksEditsAndDeletions() throws Exception {
-        var other = categoryRepository.save(new Category("Travel", TransactionType.EXPENSE));
+        var other = categoryRepository.save(new Category("Travel", TransactionType.EXPENSE, user));
         persist(TransactionType.EXPENSE, "10", "2026-10-31");
         var first = persist(TransactionType.EXPENSE, "20", "2026-11-01");
         persist(TransactionType.EXPENSE, "30", "2026-11-30");

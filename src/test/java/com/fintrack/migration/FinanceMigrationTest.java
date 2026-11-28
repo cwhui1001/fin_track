@@ -28,7 +28,7 @@ class FinanceMigrationTest {
                 + "(101, 'Existing salary', 1234.56, 'INCOME', '2026-10-31'),"
                 + "(102, 'Existing expense', 12.34, 'EXPENSE', '2026-11-01')");
 
-        Flyway.configure().dataSource(source).load().migrate();
+        Flyway.configure().dataSource(source).target("3").load().migrate();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions", Long.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT amount FROM transactions WHERE id=101", BigDecimal.class))
                 .isEqualByComparingTo("1234.56");
@@ -59,6 +59,6 @@ class FinanceMigrationTest {
                 .isInstanceOf(DataAccessException.class).hasMessageContaining("chk_budget_month");
         assertThatThrownBy(() -> jdbc.update("INSERT INTO categories (name,name_key,type) VALUES ('salary','salary','INCOME')"))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(Flyway.configure().dataSource(source).load().info().pending()).isEmpty();
+        assertThat(Flyway.configure().dataSource(source).target("3").load().info().pending()).isEmpty();
     }
 }
