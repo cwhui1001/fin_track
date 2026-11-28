@@ -137,3 +137,91 @@ Run `.\mvnw.cmd clean verify` with Java 21 for H2. To run on MySQL, use the READ
 Milestone 2 verification: all 96 tests passed on H2, and all 96 passed on Docker MySQL 8.0. An initial MySQL-only test assertion assumed H2's exception subtype; it was corrected to verify the named CHECK constraint through the shared JDBC exception base. Both the schema and transaction fingerprint of the configured application database stayed unchanged. No Docker volume was removed and V1 was not modified. A packaged-JAR smoke test passed real HTTP CRUD flows and all five dashboard endpoints using isolated MySQL test data. Test schemas were created separately and retained; startup of the normal application will migrate its configured database.
 
 For 400, inspect required fields, category/type matching, supported year ranges, and date ordering. For 409, inspect duplicates or category references. For unexpected schema startup errors, check Flyway's first failing SQL and `ddl-auto: validate`; do not enable Hibernate schema updates to hide a migration problem. Never log credentials or financial request bodies. Authentication and ownership checks are still required before deployment.
+
+## Milestone 3: authentication and security
+
+### Files and responsibilities
+
+| Files under `src/main/java/com/fintrack/` | Responsibility |
+| --- | --- |
+| `user/User.java`, `UserRepository.java` | Persist name, normalized unique email, BCrypt hash, and created/updated timestamps |
+| `user/UserService.java`, `UserController.java`, `user/dto/*` | Atomic registration, safe profile DTOs, and name/email updates with current-password confirmation |
+| `user/validation/*` | Strong-password checks, including BCrypt's 72-byte UTF-8 limit |
+| `auth/AuthController.java`, `auth/dto/*` | JSON registration/login, current profile, and CSRF-token endpoint |
+| `security/SecurityConfiguration.java` | Security filter chain, BCrypt/provider, sessions, CSRF, logout, and exact-origin CORS |
+| `security/SecurityUser.java`, `CurrentUser.java` | Principal with immutable database ID; resolve identity from Spring's authenticated context |
+| `security/SecurityProblemHandler.java` | Safe JSON 401/403 responses from security filters |
+| `category/DefaultCategories.java` | Seed 13 fresh owned categories inside registration's transaction |
+| Existing financial entities/repositories/services | Store immutable owner relationships; scope reads, updates, deletes, lists, duplicates, sums, and analytics |
+| Existing `exception/ApiExceptionHandler.java` | Handle controller/service authentication and authorization failures safely |
+
+Resources: V4 adds users/ownership without changing V1-V3; application settings add cookie-only sessions, timeout, SameSite, UTC timestamps, and CORS allowlist. Security dependencies are Boot-managed. New tests cover authentication, cross-user access, cookie flags, and ownership migrations. Existing finance tests now run authenticated with CSRF.
+
+### Authentication versus authorization
+
+Authentication establishes who signed in. Authorization determines which records they may use. A session alone is not enough: every financial service must also query by the current principal's user ID. Request bodies never establish ownership.
+
+`SecurityUser` extends Spring's UserDetails implementation and retains the database ID. The authentication manager erases its password hash after successful login. `CurrentUser` reads the trusted principal from `SecurityContextHolder`; it does not accept IDs from query parameters or headers.
+
+### Passwords and user persistence
+
+BCrypt is a one-way, salted password hash. Registration stores `passwordEncoder.encode(password)`; login verifies with `matches`, never by comparing plaintext or decrypting a hash. Cost 12 is used in application code. Only isolated test fixtures use a faster hash. Passwords are not trimmed; new values require upper/lower/digit/symbol, 12+ characters and at most 72 UTF-8 bytes. Login/profile confirmation enforce the same byte bound.
+
+DTOs expose only ID, name, email and timestamps. Credential DTO `toString()` methods redact contents, and the entity hash getter is also `@JsonIgnore`. Do not log request bodies, credentials, or security-context internals.
+
+`@PrePersist` initializes createdAt/updatedAt; `@PreUpdate` changes updatedAt. UTC JDBC timestamp handling makes Instant persistence predictable across MySQL and H2. Unique email constraints protect concurrent registration as well as service-level duplicate checks. Registration and category seeding share a transaction, so partial accounts do not remain if seeding fails.
+
+### Session and authentication request lifecycle
+
+```text
+GET /auth/csrf -> anonymous session + masked CSRF token
+POST /auth/login + cookie + CSRF + credentials
+  -> Security filters validate CSRF
+  -> AuthenticationManager -> DaoAuthenticationProvider -> UserDetailsService
+  -> lookup normalized email -> BCrypt verifies password
+  -> session strategy changes session ID and clears old CSRF token
+  -> controller explicitly saves SecurityContext into the session
+GET /auth/csrf -> fresh token for the authenticated session
+GET /api/transactions + session cookie
+  -> security restores principal -> controller -> service -> owner-scoped query
+POST /auth/logout + cookie + fresh CSRF
+  -> Spring logout filter clears authentication, invalidates session, expires cookie
+```
+
+A custom JSON login controller must explicitly run the session authentication strategy and save the security context. Setting a thread-local authentication alone would disappear after that request. Session ID rotation prevents fixation. Spring stores sessions in memory here; restart or inactivity expiry requires login again. Protected unauthenticated requests return JSON 401 rather than an HTML login redirect.
+
+The JSESSIONID cookie is HttpOnly, Path=/, SameSite=Lax by default, and Secure on native HTTPS. A trusted TLS proxy needs an explicit Secure-cookie setting. The configured inactivity timeout defaults to 30 minutes. Cookie-only tracking prevents session IDs in URLs. Logout is a CSRF-protected POST handled by Spring Security, not an MVC logout method.
+
+### CSRF and CORS
+
+Browsers attach cookies automatically. CSRF protection proves an unsafe request also possesses the session's token. Clients first GET /api/v1/auth/csrf and send its returned header/token for POST, PUT and DELETE, including registration/login/logout. The default Spring XOR handler masks tokens; do not unmask or invent them. Authentication and logout invalidate old tokens, so fetch another. Missing/invalid tokens produce 403, even if authentication has not yet been checked.
+
+CORS controls which browser origins may read/call this API across origins; it is not a replacement for authentication or CSRF. The default allowlist is empty. Explicit origins may use credentials; wildcard/path origins are rejected. See the README for Next.js credentials forwarding, same-site hostnames, token refresh, HTTPS Secure/SameSite=None deployment, and 401/403 handling.
+
+### Ownership and safe legacy migration
+
+Each financial entity has a lazy `@ManyToOne` User owner. Its join column is `user_id` and `updatable=false`: ordinary entity updates cannot transfer ownership. Nullable mapping exists only to preserve quarantined legacy rows.
+
+V4 leaves all pre-existing owners NULL. No arbitrary account is created and no first user receives old records. API queries always include the authenticated owner's ID, so NULL records are invisible and excluded from all sums. Newly registered accounts receive separate default categories. Offline administrator assignment needs explicit identity verification, category mapping, conflict review, and a transaction/backup; no public claim endpoint is provided.
+
+Category name uniqueness becomes (user_id, name_key, type). Existing type foreign keys remain, and new composite category/type/user keys prevent cross-user transaction/budget relationships at the database layer. Budget uniqueness is still category/year/month: owned categories already distinguish users.
+
+For reads/updates/deletes, repositories use `findByIdAndOwnerId`; foreign IDs return 404 just like missing IDs. List specifications always add the owner predicate. All total/month/category SQL aggregations accept the server-derived owner ID. Budget calculations reuse the same scoped expense sum. `requireType` first finds the owned category, preventing another user's category from being assigned.
+
+### Test, run, and debug
+
+Run the README's Java 21/port 8081 startup and cookie-preserving PowerShell examples. Anonymous finance calls now correctly return 401; they are not public test links. Profile updates require the current password, and all writes need CSRF.
+
+Run `.\mvnw.cmd clean verify`. Existing CRUD/financial tests keep their assertions but use owned fixtures, real security filters, and Spring Security test authentication/CSRF helpers. Dedicated authentication tests use real anonymous sessions/login and verify rotation, persistence, password erasure, logout and stale cookies. The real embedded-server test checks HttpOnly/Secure/SameSite response headers.
+
+The ownership migration test upgrades V3 fixtures to V4, proves legacy rows and amounts survive with NULL owners, and checks owner FKs, per-owner category names, and unique emails. Set `OWNERSHIP_MIGRATION_TEST_DB_URL` to a separate fresh MySQL _test schema for the real-engine upgrade test. The original V1-to-V3 test intentionally remains targeted at V3 to preserve its earlier contract.
+
+Common failures: 401 means missing/expired login (or invalid credentials); 403 often means stale/missing CSRF; 404 for a foreign record is intentional isolation; 409 means email/category/budget uniqueness or references. Use exactly the same cookie session when fetching CSRF and writing. Refresh CSRF after login/logout. For browser-only failures, check exact CORS origin, credentials:include, consistent hostname, and SameSite/Secure settings.
+
+Production deployment still needs HTTPS, rate limiting, recovery/email verification policies as appropriate, and shared session storage for replicas. These are not claims that a local backend has been deployed.
+
+### Milestone 3 verification
+
+Executed Java 21 clean verify: 144 tests passed on H2. Executed verify against Docker MySQL 8.0 with separate API, finance-migration, and ownership-migration test schemas: all 144 passed, with zero failures/errors/skips. The executable JAR built successfully. A real HTTP smoke test using two synthetic accounts confirmed anonymous 401s, CSRF 403s, HttpOnly/SameSite cookies, session-ID rotation, registration/login/profile updates, cross-user 404s, isolated financial totals, logout invalidation and rejected CORS origins. The embedded-server test separately verified Secure/HttpOnly/SameSite=Strict configuration.
+
+V1-V3 remain unchanged. Application schema/record fingerprints were identical before and after isolated MySQL verification. Test schemas were retained; no existing volume/database was reset and no Git commits or pushes were executed. Normal startup will apply V4 and quarantine legacy records as documented.

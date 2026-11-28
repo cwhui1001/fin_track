@@ -1,15 +1,16 @@
-# FinTrack - Milestone 2
+# FinTrack - Milestone 3
 
-Personal finance REST API using Java 21, Spring Boot, Spring Data JPA, Maven, MySQL 8, and Flyway. Includes categorized transactions, monthly expense budgets, and real-data financial dashboards. Authentication and the frontend remain future milestones.
+Personal finance REST API using Java 21, Spring Boot, Spring Data JPA, Maven, MySQL 8, and Flyway. Includes categorized transactions, monthly expense budgets, and real-data financial dashboards. Includes session-based authentication, CSRF protection, and per-user financial isolation. The frontend remains a future milestone.
 
 ## Run locally
 
-Requirements: JDK 21, Docker Compose (or MySQL 8.0.16+), and internet access for the first Maven build. The Maven wrapper supplies Maven 3.9.11.
+Requirements: JDK 21, Docker Compose (or MySQL 8.0.19+), and internet access for the first Maven build. The Maven wrapper supplies Maven 3.9.11.
 
 Run commands from the repository directory. Set `JAVA_HOME` to JDK 21; the machine default may point to Java 17. A previously downloaded local SDK can be selected in PowerShell:
 
 ```powershell
 $env:JAVA_HOME = (Resolve-Path '.tools/jdk-21.0.13.0.2+1').Path
+$env:SERVER_PORT = '8081'
 ```
 
 Otherwise use the path to your installed JDK 21. Check it with `.\mvnw.cmd -version`.
@@ -23,7 +24,9 @@ Copy-Item .env.example .env
 docker compose up -d --wait
 
 $env:DB_USERNAME = 'fintrack'
-$env:DB_PASSWORD = 'the-password-in-your-dotenv'
+$dbSecret = Read-Host 'Database password (matching your existing .env)' -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $dbSecret).Password
+Remove-Variable dbSecret
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -31,11 +34,123 @@ Compose reads `.env`; Spring Boot does not. Set the matching database credential
 
 On macOS/Linux use `export JAVA_HOME=...`, `export DB_USERNAME=...`, `export DB_PASSWORD=...`, and `./mvnw spring-boot:run`.
 
-The API binds to **127.0.0.1:8080**. Compose publishes MySQL at **127.0.0.1:3307 -> 3306**. This API is unauthenticated: keep it local, do not override its bind address or expose it through a tunnel/proxy, and do not deploy before authentication and ownership checks are implemented.
+The API remains loopback-bound. The commands above select **127.0.0.1:8081**, since Windows/IIS can reserve port 8080 (the application default). Compose publishes MySQL at **127.0.0.1:3307 -> 3306**. Financial endpoints require login and ownership checks; keep local development on loopback.
+
+
+## Authentication and user isolation (Milestone 3)
+
+All financial endpoints now require a signed-in session. Existing finance URLs remain unchanged. There are no JWTs or localStorage authentication tokens.
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| GET | `/api/v1/auth/csrf` | Public; create/reuse anonymous session and obtain `{headerName, token}` |
+| POST | `/api/v1/auth/register` | 201 user DTO; does not sign in automatically |
+| POST | `/api/v1/auth/login` | 200 user DTO; rotate session ID, save authentication, clear previous CSRF token |
+| POST | `/api/v1/auth/logout` | 204; invalidate session and expire JSESSIONID cookie; handled by Spring Security |
+| GET | `/api/v1/auth/me` | Current user profile, or 401 for missing/expired authentication |
+| PUT | `/api/v1/users/me` | Update name/email with current-password confirmation; requires authentication and CSRF |
+
+Registration body: `{"name":"Your Name","email":"you@example.com","password":"your chosen strong password"}`. Login body: `{"email":"you@example.com","password":"your chosen password"}`. Profile updates require `name`, `email`, and `currentPassword`.
+
+Names are nonblank, trimmed, and at most 100 characters. Emails are trimmed, normalized to lowercase, validated, and unique. Passwords are not trimmed. New passwords require at least 12 Unicode characters, uppercase, lowercase, a digit, a non-whitespace symbol, and at most **72 UTF-8 bytes** (BCrypt's limit). Login and password-confirmation inputs also enforce the byte limit. Only BCrypt hashes (cost 12) are stored. Response DTOs never include passwords/hashes. Profile updates do not change passwords; changing email changes the next login address while retaining the current session's immutable user ID.
+
+A duplicate email returns 409. Invalid fields return 400. Wrong password/unknown email return the same generic 401, without redirects or account-existence details from login. A missing/invalid CSRF token returns 403, including for registration, login, and logout. Therefore an unauthenticated unsafe request without CSRF may return 403 before the authentication check. Reading protected endpoints without a valid session returns 401. Foreign record IDs return the same 404 status as missing records.
+
+### Legacy records are preserved, not automatically claimed
+
+**V4 leaves all existing categories, transactions, and budgets with NULL owners.** They are quarantined: no normal user can view, edit, delete, or include them in totals. Registration creates 13 separate default categories for that account and never assigns legacy records to the first registrant. A new account may therefore see zero transactions while old rows still exist safely in the database.
+
+V1-V3 remain unchanged. V4 adds users, nullable owner foreign keys, owner-scoped category uniqueness, composite category/type/owner foreign keys, and owner/date indexes. MySQL **8.0.19+** is required for the portable DROP CONSTRAINT syntax used by V4; the configured MySQL 8.0 image satisfies this.
+
+No public legacy-claim or owner-change endpoint exists. Inspect quarantine counts through an authenticated database administrator connection:
+
+```sql
+SELECT COUNT(*) FROM categories WHERE user_id IS NULL;
+SELECT COUNT(*) FROM transactions WHERE user_id IS NULL;
+SELECT COUNT(*) FROM budgets WHERE user_id IS NULL;
+```
+
+Any assignment must be an explicit, reviewed administrator operation with a database backup and verified intended user. Map selected legacy transactions/budgets to that user's owned matching categories and set their user_id together in a transaction. Resolve category-name and existing monthly-budget conflicts first. Do not blindly assign every NULL row or overwrite an existing budget. Until such a review, keep legacy rows quarantined.
+
+### Cookie and CSRF lifecycle
+
+The server uses an HttpOnly `JSESSIONID` cookie with Path=/, SameSite=Lax by default, cookie-only tracking, and a 30-minute inactivity timeout. Native HTTPS requests automatically receive Secure session cookies. Login changes the session ID and erases password credentials from the stored principal. Logout destroys the session and expires its cookie. Session storage is in the running application process; restarting the backend signs users out.
+
+1. GET `/api/v1/auth/csrf`, retaining the session cookie.
+2. Include the returned token in the returned header name (normally `X-CSRF-TOKEN`) on every POST, PUT, or DELETE, including register/login.
+3. After a successful login, GET CSRF again using the updated session cookie. The previous token is invalid.
+4. After logout or expiration, obtain a new anonymous CSRF token before another login/registration.
+5. A 401 on protected reads means sign in again; login/profile confirmation can also return 401 for invalid credentials. A 403 for CSRF means refresh the token for the current session; do not blindly retry financial writes.
+
+CSRF tokens are returned as masked values by Spring Security and stored server-side in the session. No JavaScript-readable authentication cookie is required. Read-only GETs do not mutate financial data.
+
+### PowerShell authentication example
+
+Start the app on port 8081 as described above, then run this in another terminal. Password input is prompted instead of saved in a script:
+
+```powershell
+$base = 'http://127.0.0.1:8081'
+$browser = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$csrf = Invoke-RestMethod "$base/api/v1/auth/csrf" -WebSession $browser
+$headers = @{}
+$headers[$csrf.headerName] = $csrf.token
+
+$securePassword = Read-Host 'Account password (12+ chars, upper/lower/digit/symbol)' -AsSecureString
+$password = [System.Net.NetworkCredential]::new('', $securePassword).Password
+$email = 'you@example.com'
+
+# Run registration once for a new account; skip it for an existing account.
+$registerBody = @{name='Your Name'; email=$email; password=$password} | ConvertTo-Json
+Invoke-RestMethod "$base/api/v1/auth/register" -Method Post -WebSession $browser -Headers $headers -ContentType 'application/json' -Body $registerBody
+
+$loginBody = @{email=$email; password=$password} | ConvertTo-Json
+Invoke-RestMethod "$base/api/v1/auth/login" -Method Post -WebSession $browser -Headers $headers -ContentType 'application/json' -Body $loginBody
+
+# Login rotated the session and invalidated the old CSRF token.
+$csrf = Invoke-RestMethod "$base/api/v1/auth/csrf" -WebSession $browser
+$headers = @{}
+$headers[$csrf.headerName] = $csrf.token
+Invoke-RestMethod "$base/api/v1/auth/me" -WebSession $browser
+Invoke-RestMethod "$base/api/categories" -WebSession $browser
+Invoke-RestMethod "$base/api/dashboard/summary?year=2026&month=11" -WebSession $browser
+
+# Example profile update (current password confirmation is required).
+$profileBody = @{name='Updated Name'; email=$email; currentPassword=$password} | ConvertTo-Json
+Invoke-RestMethod "$base/api/v1/users/me" -Method Put -WebSession $browser -Headers $headers -ContentType 'application/json' -Body $profileBody
+
+Invoke-RestMethod "$base/api/v1/auth/logout" -Method Post -WebSession $browser -Headers $headers
+Remove-Variable password,securePassword,registerBody,loginBody,profileBody
+```
+
+The finance examples below must now also use `-WebSession $browser` for reads and both `-WebSession $browser -Headers $headers` for writes, while logged in. Retrieve your own category IDs; no client-supplied user ID is accepted as ownership proof.
+
+### Future Next.js integration and deployment
+
+Prefer one browser origin (for example, a reverse proxy serving Next.js and /api from one HTTPS site). For a separate local frontend, explicitly allow its exact origin in the Java process:
+
+```powershell
+$env:CORS_ALLOWED_ORIGINS = 'http://localhost:3000'
+```
+
+CORS is disabled for cross-origin requests by default. Allowed origins are exact HTTP(S) origins without paths or wildcards; credentials are allowed only for those origins. Preflight supports GET/POST/PUT/DELETE and Content-Type/X-CSRF-TOKEN headers. Use the same hostname on both sides during local development (localhost with localhost, or 127.0.0.1 with 127.0.0.1) so SameSite cookies behave predictably.
+
+Browser fetch calls must use `credentials: "include"`. Fetch CSRF, keep its header/token in memory, send it with JSON writes, then fetch a new token after login/logout. Do not put session identifiers or authentication tokens in localStorage. The browser manages the HttpOnly session cookie; JavaScript cannot read it. Next.js server-side calls need deliberate forwarding of the incoming session cookie and any returned Set-Cookie headers; browser credentials options alone do not do this for server-side fetches.
+
+For genuinely cross-site HTTPS hosting, set an exact HTTPS frontend origin and configure the backend process:
+
+```powershell
+$env:SERVER_SERVLET_SESSION_COOKIE_SECURE = 'true'
+$env:COOKIE_SAME_SITE = 'none'
+$env:SESSION_TIMEOUT = '30m'
+```
+
+SameSite=None requires Secure and HTTPS; prefer same-site hosting because browsers may block third-party cookies. For TLS termination at a reverse proxy, force Secure as above and configure forwarded headers only for your trusted proxy. Keep the API loopback-bound unless a deliberate deployment changes that boundary. HttpOnly and CSRF do not replace frontend XSS prevention.
+
+No password-reset, email-verification, MFA, or login rate-limiting feature is included. Add deployment-level rate limiting before public hosting. Multiple backend replicas require shared session storage/sticky routing; this milestone uses in-memory sessions.
 
 ## Existing data and migrations
 
-V1 is unchanged. On application startup, Flyway applies:
+V1-V3 are unchanged. Normal application startup applies pending migrations, including V4 described above. Earlier migrations remain:
 
 - `V2__add_categories.sql`: creates and seeds five income/eight expense categories; assigns existing income rows to **Other Income** and expense rows to **Other**, preserving IDs, descriptions, amounts, types, and dates; then makes categories mandatory.
 - `V3__add_budgets.sql`: adds monthly budgets, positive limits, unique category/year/month constraints, and expense-category foreign keys.
@@ -46,7 +161,7 @@ Flyway migrations also run on an empty database. Do not edit applied migrations,
 
 ## REST endpoints
 
-Base URL: `http://127.0.0.1:8080`. POST returns 201 with a Location header, GET/PUT return 200, and DELETE returns 204. Missing records return 404. Validation failures return 400; duplicate records or attempts to delete/change the type of an in-use category return 409. Errors use `application/problem+json`; body validation includes an `errors` field map.
+Base URL: `http://127.0.0.1:8081`. All finance routes below require the authenticated session; unsafe methods also require CSRF. POST returns 201 with a Location header, GET/PUT return 200, and DELETE returns 204. Missing records return 404. Validation failures return 400; duplicate records or attempts to delete/change the type of an in-use category return 409. Errors use `application/problem+json`; body validation includes an `errors` field map.
 
 | Method | Endpoint | Purpose / query parameters |
 | --- | --- | --- |
@@ -109,35 +224,38 @@ A response includes `id`, `category`, `year`, `month`, `limitAmount`, `spentAmou
 
 The summary uses all-time income/expenses for `totalIncome`, `totalExpenses`, `netBalance`; selected-month figures use `monthlyIncome`, `monthlyExpenses`, `monthlySavings`. Net balance and savings subtract expenses from income. `savingsRate = savings / income * 100`, rounded HALF_UP to two decimal places; it is **null/unavailable** when income is zero or negative. Negative savings/rates are allowed. Spending percentages are rounded independently, so displayed shares may not sum to exactly 100%.
 
-### PowerShell verification
+### PowerShell finance verification
+
+Use the authenticated browser session and refreshed headers from the authentication example; postpone its logout until these requests are finished.
 
 ```powershell
-$base = 'http://127.0.0.1:8080'
-$categories = Invoke-RestMethod "$base/api/categories?type=EXPENSE"
+$base = 'http://127.0.0.1:8081'
+$categories = Invoke-RestMethod "$base/api/categories?type=EXPENSE" -WebSession $browser
 $categoryId = $categories[0].id
 $body = @{description='Groceries'; amount=42.50; type='EXPENSE'; transactionDate='2026-11-07'; categoryId=$categoryId} | ConvertTo-Json
-$transaction = Invoke-RestMethod "$base/api/transactions" -Method Post -ContentType 'application/json' -Body $body
-Invoke-RestMethod "$base/api/transactions?categoryId=$categoryId&fromDate=2026-11-01&toDate=2026-11-30"
-Invoke-RestMethod "$base/api/dashboard/summary?year=2026&month=11"
-Invoke-RestMethod "$base/api/dashboard/monthly?year=2026"
-Invoke-RestMethod "$base/api/dashboard/spending-by-category?year=2026&month=11"
-Invoke-RestMethod "$base/api/dashboard/budget-progress?year=2026&month=11"
+$transaction = Invoke-RestMethod "$base/api/transactions" -Method Post -ContentType 'application/json' -Body $body -WebSession $browser -Headers $headers
+Invoke-RestMethod "$base/api/transactions?categoryId=$categoryId&fromDate=2026-11-01&toDate=2026-11-30" -WebSession $browser
+Invoke-RestMethod "$base/api/dashboard/summary?year=2026&month=11" -WebSession $browser
+Invoke-RestMethod "$base/api/dashboard/monthly?year=2026" -WebSession $browser
+Invoke-RestMethod "$base/api/dashboard/spending-by-category?year=2026&month=11" -WebSession $browser
+Invoke-RestMethod "$base/api/dashboard/budget-progress?year=2026&month=11" -WebSession $browser
 # Remove only the transaction created by this example when finished:
-Invoke-RestMethod "$base/api/transactions/$($transaction.id)" -Method Delete
+Invoke-RestMethod "$base/api/transactions/$($transaction.id)" -Method Delete -WebSession $browser -Headers $headers
 ```
+
 
 ## Tests and packaging
 
 ```powershell
 .\mvnw.cmd clean verify
-java -jar target/fintrack-0.0.1-SNAPSHOT.jar
+& "$env:JAVA_HOME/bin/java.exe" -jar target/fintrack-0.0.1-SNAPSHOT.jar
 ```
 
-Default tests need no MySQL credentials: they use isolated in-memory H2 databases in MySQL mode, real Flyway migrations, schema validation, JUnit 5, Mockito, and MockMvc. Tests cover CRUD, validation, relationships, duplicate constraints, filters, money precision, budget thresholds, summaries, empty datasets, month/year/leap-day boundaries, and missing records. The migration test starts at V1, inserts old-format rows, upgrades, and checks preservation plus database constraints.
+Default tests need no MySQL credentials: they use isolated in-memory H2 databases in MySQL mode, real Flyway migrations, schema validation, JUnit 5, Mockito, and MockMvc. Tests cover CRUD, validation, relationships, duplicate constraints, filters, money precision, budget thresholds, summaries, empty datasets, month/year/leap-day boundaries, and missing records. The finance migration test retains its V1-to-V3 scenario. A separate ownership migration test upgrades V3 to V4 and checks quarantine, preservation and owner constraints. New authentication/ownership tests exercise real security filters, sessions and CSRF.
 
 ### Run against Docker MySQL
 
-Use a **dedicated test database**, never `fintrack`. API tests delete budgets, transactions, and categories before each test and require MySQL database names containing `_test`.
+Use a **dedicated test database**, never `fintrack`. API tests delete budgets, transactions, categories, and users before each test and require MySQL database names containing `_test`.
 
 Connect as an administrator without putting the root password in a command argument:
 
@@ -170,13 +288,27 @@ $env:MIGRATION_TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3307/fintrack_migration_tes
 .\mvnw.cmd verify
 ```
 
+To verify V3-to-V4 ownership migration as well, create another empty test schema and grant access:
+
+```sql
+CREATE DATABASE fintrack_ownership_test_run1;
+GRANT ALL PRIVILEGES ON fintrack_ownership_test_run1.* TO 'fintrack'@'%';
+```
+
+```powershell
+$env:OWNERSHIP_MIGRATION_TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3307/fintrack_ownership_test_run1?connectionTimeZone=UTC'
+.\mvnw.cmd verify
+```
+
+That test uses TEST_DB_USERNAME/TEST_DB_PASSWORD and must not share either other test schema.
+
 Use a newly named, empty migration schema for each run: that test intentionally begins at V1 and does not reset or clean existing schemas. It uses `TEST_DB_USERNAME` and `TEST_DB_PASSWORD`. Afterwards unset test overrides to return to H2:
 
 ```powershell
-Remove-Item Env:TEST_DB_URL,Env:TEST_DB_USERNAME,Env:TEST_DB_PASSWORD,Env:MIGRATION_TEST_DB_URL -ErrorAction SilentlyContinue
+Remove-Item Env:TEST_DB_URL,Env:TEST_DB_USERNAME,Env:TEST_DB_PASSWORD,Env:MIGRATION_TEST_DB_URL,Env:OWNERSHIP_MIGRATION_TEST_DB_URL -ErrorAction SilentlyContinue
 ```
 
-Reports are in `target/surefire-reports`. Milestone 2 verification on Java 21: 96 tests passed on H2 and 96 on Docker MySQL, with no failures/errors/skips. The application's database and Docker volume were not reset or migrated during isolated verification. A real HTTP smoke test of the packaged JAR also passed against the isolated MySQL schema: category/transaction/budget operations and all five dashboard routes.
+Reports are in `target/surefire-reports`. Milestone 3 verification on Java 21: **144 tests passed on H2 and 144 on Docker MySQL**, with no failures, errors or skipped tests; the executable JAR built successfully. A packaged-JAR HTTP test also passed cookie/session rotation, CSRF enforcement, registration/login/profile, cross-user 404s, isolated totals, logout invalidation and CORS rejection. MySQL verification used three fresh isolated test schemas, including V1-to-V3 and V3-to-V4 upgrade fixtures. The application's schema/records fingerprint stayed unchanged, no Docker volume was deleted, and test schemas were retained. Normal application startup will apply pending V4 to its configured database.
 
 ## Troubleshooting
 
@@ -190,3 +322,5 @@ Reports are in `target/surefire-reports`. Milestone 2 verification on Java 21: 9
 - Mockito's dynamic-agent warning on Java 21 is non-failing; no tests are skipped because of it.
 
 See [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md) for architecture and beginner Java/JPA explanations.
+
+Implementation references: [Spring Security 6.5 session persistence](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html) and [CSRF protection](https://docs.spring.io/spring-security/reference/6.5/servlet/exploits/csrf.html).
