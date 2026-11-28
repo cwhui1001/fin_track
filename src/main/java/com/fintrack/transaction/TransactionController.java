@@ -5,6 +5,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.net.URI;
@@ -30,8 +32,11 @@ public class TransactionController {
                                 @RequestParam(required = false) @Positive Long categoryId,
                                 @RequestParam(required = false) TransactionType type,
                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        return service.list(page, size, new TransactionFilter(categoryId, type, fromDate, toDate));
+                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+                                @RequestParam(required = false) @Size(max = 255) String search,
+                                @RequestParam(defaultValue = "id") String sortBy,
+                                @RequestParam(defaultValue = "DESC") Sort.Direction direction) {
+        return service.list(page, size, new TransactionFilter(categoryId, type, fromDate, toDate, search), sortBy, direction);
     }
 
     @GetMapping("/{id}")

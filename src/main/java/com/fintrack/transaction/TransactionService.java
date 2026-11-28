@@ -4,6 +4,8 @@ import com.fintrack.category.Category;
 import com.fintrack.security.CurrentUser;
 import com.fintrack.category.CategoryService;
 import com.fintrack.exception.TransactionNotFoundException;
+import com.fintrack.exception.InvalidRequestException;
+import java.util.Map;
 import com.fintrack.transaction.dto.TransactionPage;
 import com.fintrack.transaction.dto.TransactionRequest;
 import com.fintrack.transaction.dto.TransactionResponse;
@@ -35,6 +37,15 @@ public class TransactionService {
 
     public TransactionPage list(int page, int size, TransactionFilter filter) {
         return list(page, size, filter, Sort.by(Sort.Direction.DESC, "id"));
+    }
+
+    public TransactionPage list(int page, int size, TransactionFilter filter, String sortBy, Sort.Direction direction) {
+        String property = Map.of("id", "id", "date", "transactionDate", "amount", "amount",
+                "description", "description", "type", "type").get(sortBy);
+        if (property == null) throw new InvalidRequestException("sortBy must be id, date, amount, description, or type");
+        Sort sort = Sort.by(direction, property);
+        if (!property.equals("id")) sort = sort.and(Sort.by(Sort.Direction.DESC, "id"));
+        return list(page, size, filter, sort);
     }
 
     public TransactionPage recent(int page, int size, TransactionFilter filter) {
