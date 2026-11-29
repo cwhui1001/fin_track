@@ -20,6 +20,13 @@ public class DashboardController {
 
     public DashboardController(DashboardService service) { this.service = service; }
 
+    @GetMapping("/comparison")
+    public com.fintrack.dashboard.dto.MonthComparisonResponse comparison(
+            @RequestParam(required = false) @Min(1000) @Max(9999) Integer year,
+            @RequestParam(required = false) @Min(1) @Max(12) Integer month) {
+        return service.comparison(year, month);
+    }
+
     @GetMapping("/summary")
     public FinancialSummaryResponse summary(
             @RequestParam(required = false) @Min(1000) @Max(9999) Integer year,

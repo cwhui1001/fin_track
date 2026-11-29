@@ -53,6 +53,20 @@ public class DashboardService {
                 savingsRate(income, expenses));
     }
 
+    public com.fintrack.dashboard.dto.MonthComparisonResponse comparison(Integer year, Integer month) {
+        YearMonth period = period(year, month);
+        YearMonth previous = period.minusMonths(1);
+        BigDecimal income = sum(TransactionType.INCOME, period.atDay(1), period.atEndOfMonth());
+        BigDecimal expenses = sum(TransactionType.EXPENSE, period.atDay(1), period.atEndOfMonth());
+        BigDecimal oldIncome = previous.getYear() < 1000 ? ZERO : sum(TransactionType.INCOME, previous.atDay(1), previous.atEndOfMonth());
+        BigDecimal oldExpenses = previous.getYear() < 1000 ? ZERO : sum(TransactionType.EXPENSE, previous.atDay(1), previous.atEndOfMonth());
+        BigDecimal savings = income.subtract(expenses);
+        BigDecimal oldSavings = oldIncome.subtract(oldExpenses);
+        return new com.fintrack.dashboard.dto.MonthComparisonResponse(period.getYear(), period.getMonthValue(), previous.getYear(),
+                previous.getMonthValue(), income, expenses, savings, oldIncome, oldExpenses, oldSavings,
+                income.subtract(oldIncome), expenses.subtract(oldExpenses), savings.subtract(oldSavings));
+    }
+
     public List<MonthlySummaryResponse> monthly(Integer requestedYear) {
         int year = requestedYear == null ? Year.now().getValue() : requestedYear;
         var totals = repository.monthlyAmounts(currentUser.id(), LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
