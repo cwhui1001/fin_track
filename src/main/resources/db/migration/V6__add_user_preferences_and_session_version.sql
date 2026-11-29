@@ -1,0 +1,7 @@
+ALTER TABLE users ADD COLUMN theme VARCHAR(10) NOT NULL DEFAULT 'SYSTEM';
+ALTER TABLE users ADD COLUMN default_currency VARCHAR(3) NOT NULL DEFAULT 'MYR';
+ALTER TABLE users ADD COLUMN currency_display VARCHAR(10) NOT NULL DEFAULT 'SYMBOL';
+ALTER TABLE users ADD COLUMN password_version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD CONSTRAINT ck_user_theme CHECK (theme IN ('SYSTEM','LIGHT','DARK'));
+ALTER TABLE users ADD CONSTRAINT ck_user_currency CHECK (default_currency = 'MYR');
+ALTER TABLE users ADD CONSTRAINT ck_currency_display CHECK (currency_display IN ('SYMBOL','CODE'));

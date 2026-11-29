@@ -68,14 +68,16 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityProblemHandler errors,
             SecurityContextRepository contextRepository, HttpSessionCsrfTokenRepository csrfRepository,
-            UrlBasedCorsConfigurationSource corsSource) throws Exception {
+            UrlBasedCorsConfigurationSource corsSource, UserRepository users, @Value("${fintrack.security.proxy-secret:}") String proxySecret) throws Exception {
         return http
+                .addFilterBefore(new ProxyAuthenticationFilter(proxySecret), org.springframework.security.web.context.SecurityContextHolderFilter.class)
+                .addFilterAfter(new SessionVersionFilter(users), org.springframework.security.web.context.SecurityContextHolderFilter.class)
                 .cors(cors -> cors.configurationSource(corsSource))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfRepository))
                 .securityContext(context -> context.securityContextRepository(contextRepository).requireExplicitSave(true))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/api/health/live", "/api/health/ready").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())

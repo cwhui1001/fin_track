@@ -1,10 +1,11 @@
 "use client";
+import { useMoney } from "@/components/common/money-preferences";
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, CircleDollarSign, Plus, Sprout, WalletCards } from "lucide-react";
 import { api } from "@/lib/api";
-import { currentPeriod, money, monthName, percentage, periodParts } from "@/lib/format";
+import { currentPeriod, monthName, percentage, periodParts } from "@/lib/format";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useFinance } from "@/hooks/use-finance";
 import { PageHeader } from "@/components/common/page-header";
@@ -18,6 +19,7 @@ import { BudgetProgress } from "@/components/budgets/budget-progress";
 import { IncomeExpenseChart, SpendingChart } from "@/components/dashboard/charts";
 
 export function DashboardPage() {
+  const money = useMoney();
   const [period, setPeriod] = useState(currentPeriod); const [adding, setAdding] = useState(false);
   const { year, month } = periodParts(period); const { user } = useAuth(); const { prefix, enabled } = useFinance();
   const summary = useQuery({ queryKey: [...prefix, "summary", period], queryFn: ({ signal }) => api.summary(year, month, signal), enabled });

@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { ArrowDownUp, ChartNoAxesCombined, ChevronDown, ChevronRight, CircleDollarSign, LayoutDashboard,
-  LogOut, Menu, Moon, Settings, ShieldCheck, Sun, Tags, WalletCards } from "lucide-react";
+  Target, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, Tags, WalletCards } from "lucide-react";
 import { toast } from "sonner";
+import { api } from "@/lib/api";
 import { useAuth } from "@/components/auth/auth-provider";
 import { PageLoading, ErrorState } from "@/components/common/states";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,8 @@ export const navigation = [
   { href: "/transactions", label: "Transactions", Icon: ArrowDownUp },
   { href: "/categories", label: "Categories", Icon: Tags },
   { href: "/budgets", label: "Budgets", Icon: CircleDollarSign },
+  { href: "/savings", label: "Savings goals", Icon: Target },
+  { href: "/analytics", label: "Analytics", Icon: ChartNoAxesCombined },
   { href: "/settings", label: "Settings", Icon: Settings },
 ];
 function Brand() {
@@ -52,7 +55,7 @@ function SideContent({ onNavigate }: { onNavigate?: () => void }) {
   </>;
 }
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, loading, error, retry } = useAuth(); const router = useRouter(); const path = usePathname();
+  const { user, loading, error, retry, updateUser } = useAuth(); const router = useRouter(); const path = usePathname();
   const { setTheme, resolvedTheme } = useTheme(); const [mobile, setMobile] = useState(false);
   useEffect(() => { if (!loading && !error && !user) router.replace("/login?next=" + encodeURIComponent(path)); }, [loading, error, user, path, router]);
   if (loading || !user) return <main className="mx-auto max-w-5xl p-8">{error ? <ErrorState error={error} retry={retry} /> : <PageLoading />}</main>;
@@ -67,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="flex items-center gap-3"><span className="hidden items-center gap-1.5 text-[10px] text-muted-foreground md:flex"><ShieldCheck className="size-3.5 text-primary" />Personal workspace</span>
           <span className="hidden h-4 w-px bg-border md:block" /><span className="rounded-md bg-muted px-2 py-1 text-[10px] font-semibold tracking-wide">MYR</span>
-          <Button variant="ghost" size="icon" aria-label="Toggle light and dark theme" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}><Sun className="dark:hidden" /><Moon className="hidden dark:block" /></Button>
+          <Button variant="ghost" size="icon" aria-label="Toggle light and dark theme" onClick={() => { const theme = resolvedTheme === "dark" ? "LIGHT" : "DARK"; void api.preferences({theme,defaultCurrency:"MYR",currencyDisplay:user.currencyDisplay}).then(updated => { updateUser(updated);setTheme(theme.toLowerCase()); }).catch(error => toast.error(error.message)); }}><Sun className="dark:hidden" /><Moon className="hidden dark:block" /></Button>
         </div>
       </header>
       <main id="main-content" className="mx-auto max-w-[1536px] px-5 py-7 sm:px-8 sm:py-8">{children}</main>

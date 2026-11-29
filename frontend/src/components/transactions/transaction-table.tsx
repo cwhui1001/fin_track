@@ -1,7 +1,8 @@
 "use client";
+import { useMoney } from "@/components/common/money-preferences";
 import { ArrowDownLeft, ArrowUpRight, BriefcaseBusiness, Pencil, Tag, Trash2 } from "lucide-react";
 import type { Transaction, TransactionType } from "@/lib/contracts";
-import { dateLabel, money } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -11,6 +12,7 @@ export function TypeBadge({ type }: { type: TransactionType }) {
 export function TransactionTable({ transactions, onEdit, onDelete, compact = false }: {
   transactions: Transaction[]; onEdit?: (transaction: Transaction) => void; onDelete?: (transaction: Transaction) => void; compact?: boolean;
 }) {
+  const money = useMoney();
   return <div className="overflow-x-auto"><table className="w-full min-w-[580px] text-left text-xs">
     <thead><tr className="border-b bg-background/60 text-[10px] font-medium text-muted-foreground">
       <th className="px-5 py-3 font-medium">Transaction</th><th className="px-4 py-3 font-medium">Category</th>

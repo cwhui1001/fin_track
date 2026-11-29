@@ -33,4 +33,5 @@ spring:
 
 fintrack:
   security:
+    proxy-secret: ${FINTRACK_PROXY_SECRET:}
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}

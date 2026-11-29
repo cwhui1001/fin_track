@@ -1,12 +1,14 @@
 "use client";
+import { useMoney } from "@/components/common/money-preferences";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { CategorySpending, MonthlySummary, Decimal } from "@/lib/contracts";
-import { compactMoney, money, percentage } from "@/lib/format";
+import { compactMoney, percentage } from "@/lib/format";
 import { EmptyState } from "@/components/common/states";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const colors = ["#228964", "#73bb9b", "#d5b877", "#91a9c2", "#b6a5bd", "#b5c886", "#d6a890", "#6e9390"];
 export function IncomeExpenseChart({ data }: { data: MonthlySummary[] }) {
+  const money = useMoney();
   if (data.every(item => Number(item.income) === 0 && Number(item.expenses) === 0)) {
     return <EmptyState compact title="Your year is ready to take shape" description="Add income and expenses to see your activity across the year." />;
   }
@@ -23,6 +25,7 @@ export function IncomeExpenseChart({ data }: { data: MonthlySummary[] }) {
   </div>;
 }
 export function SpendingChart({ data, total }: { data: CategorySpending[]; total?: Decimal }) {
+  const money = useMoney();
   if (!data.length) return <EmptyState compact title="A clean slate this month" description="Your expense categories will appear here as you add transactions." />;
   return <><div className="relative mx-auto h-[205px] max-w-xs" role="img" aria-label="Spending by category chart">
     <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data.map(item => ({ ...item, plotAmount: Number(item.spentAmount) }))} dataKey="plotAmount" nameKey="categoryName" innerRadius={69} outerRadius={91} paddingAngle={3} cornerRadius={3} stroke="none">

@@ -40,7 +40,7 @@ public class UserService {
 
     @Transactional
     public UserResponse update(ProfileUpdateRequest request) {
-        User user = currentUser.entity();
+        User user = repository.lockById(currentUser.id()).orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new BadCredentialsException("Invalid credentials");
         }
@@ -48,6 +48,23 @@ public class UserService {
         user.updateProfile(request.name(), request.email());
         repository.flush();
         return UserResponse.from(user);
+    }
+
+    @Transactional
+    public UserResponse preferences(com.fintrack.user.dto.PreferencesRequest request) {
+        User user = repository.lockById(currentUser.id()).orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+        user.updatePreferences(request.theme(), request.defaultCurrency(), request.currencyDisplay());
+        repository.flush();
+        return UserResponse.from(user);
+    }
+
+    @Transactional
+    public void changePassword(com.fintrack.user.dto.PasswordChangeRequest request) {
+        User user = repository.lockById(currentUser.id()).orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) throw new BadCredentialsException("Invalid credentials");
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) throw new com.fintrack.exception.InvalidRequestException("Choose a different password");
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        repository.flush();
     }
 
     private void checkDuplicate(String email, Long excludedId) {

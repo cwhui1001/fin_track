@@ -1,6 +1,7 @@
+import { useMoney } from "@/components/common/money-preferences";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
 import type { Budget } from "@/lib/contracts";
-import { money, percentage } from "@/lib/format";
+import { percentage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const statuses = {
@@ -9,6 +10,7 @@ const statuses = {
   EXCEEDED: { label: "Over budget", text: "text-destructive", bar: "bg-destructive", background: "bg-destructive/10", Icon: TriangleAlert },
 };
 export function BudgetProgress({ budget, compact = false }: { budget: Budget; compact?: boolean }) {
+  const money = useMoney();
   const status = statuses[budget.status];
   const Icon = status.Icon;
   return <div className={compact ? "space-y-2.5" : "space-y-4"}>

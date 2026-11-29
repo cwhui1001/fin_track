@@ -4,14 +4,14 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.5.7</version>
+    <version>3.5.16</version>
     <relativePath/>
   </parent>
   <groupId>com.fintrack</groupId>
   <artifactId>fintrack</artifactId>
   <version>0.0.1-SNAPSHOT</version>
   <name>FinTrack</name>
-  <description>Local personal finance API - Milestone 1</description>
+  <description>FinTrack personal finance API</description>
   <properties>
     <java.version>21</java.version>
   </properties>

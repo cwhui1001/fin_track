@@ -2,6 +2,8 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
+import { MoneyDisplayContext } from "@/components/common/money-preferences";
 import { api, onUnauthorized, resetCsrf } from "@/lib/api";
 import type { User } from "@/lib/contracts";
 import type { LoginValues } from "@/lib/validation";
@@ -15,8 +17,10 @@ const AuthContext = createContext<AuthState | null>(null);
 export const authKey = ["auth", "me"] as const;
 export function AuthProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
+  const { setTheme } = useTheme();
   const router = useRouter();
   const auth = useQuery({ queryKey: authKey, queryFn: ({ signal }) => api.me(signal), retry: false });
+  useEffect(() => { if (auth.data) setTheme(auth.data.theme.toLowerCase()); }, [auth.data?.id, auth.data?.theme, auth.data, setTheme]);
   useEffect(() => onUnauthorized(() => {
     resetCsrf();
     void client.cancelQueries();
@@ -41,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     updateUser: user => client.setQueryData(authKey, user),
   };
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}><MoneyDisplayContext.Provider value={auth.data?.currencyDisplay || "SYMBOL"}>{children}</MoneyDisplayContext.Provider></AuthContext.Provider>;
 }
 export function useAuth() {
   const auth = useContext(AuthContext);

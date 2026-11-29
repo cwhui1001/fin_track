@@ -12,6 +12,18 @@ public class UserController {
 
     public UserController(UserService service) { this.service = service; }
 
+    @PutMapping("/me/preferences")
+    public UserResponse preferences(@Valid @RequestBody com.fintrack.user.dto.PreferencesRequest request) { return service.preferences(request); }
+
+    @PutMapping("/me/password")
+    public org.springframework.http.ResponseEntity<Void> password(@Valid @RequestBody com.fintrack.user.dto.PasswordChangeRequest body, jakarta.servlet.http.HttpServletRequest request) {
+        service.changePassword(body);
+        var session = request.getSession(false);
+        if (session != null) session.invalidate();
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        return org.springframework.http.ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/me")
     public UserResponse update(@Valid @RequestBody ProfileUpdateRequest request) {
         return service.update(request);

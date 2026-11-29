@@ -31,6 +31,20 @@ public class User {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(nullable = false, length = 10) private String theme = "SYSTEM";
+    @Column(name = "default_currency", nullable = false, length = 3) private String defaultCurrency = "MYR";
+    @Column(name = "currency_display", nullable = false, length = 10) private String currencyDisplay = "SYMBOL";
+    @Column(name = "password_version", nullable = false) private long passwordVersion;
+
+    public void updatePreferences(String theme, String defaultCurrency, String currencyDisplay) {
+        this.theme = theme; this.defaultCurrency = defaultCurrency; this.currencyDisplay = currencyDisplay;
+    }
+    public void changePassword(String hash) { passwordHash = hash; passwordVersion++; }
+    public String getTheme() { return theme; }
+    public String getDefaultCurrency() { return defaultCurrency; }
+    public String getCurrencyDisplay() { return currencyDisplay; }
+    @JsonIgnore public long getPasswordVersion() { return passwordVersion; }
+
     protected User() { }
 
     public User(String name, String email, String passwordHash) {
