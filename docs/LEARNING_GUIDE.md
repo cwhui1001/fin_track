@@ -26,7 +26,7 @@ Java source paths start at `src/main/java/com/fintrack/`; resource paths start a
 
 ### Architecture and request flow
 
-`HTTP JSON → Controller → Service → Repository → MySQL`
+`HTTP JSON â†’ Controller â†’ Service â†’ Repository â†’ MySQL`
 
 Spring MVC converts JSON to `TransactionRequest`. `@Valid` checks its constraints before calling the service. The service creates or loads a JPA entity, asks the repository to persist it, and maps it to a response DTO. Spring converts that DTO to JSON. DTOs keep the database model out of the public HTTP contract.
 
@@ -292,3 +292,64 @@ Common issues: a 503 means Next cannot reach Spring; 401 means sign-in/expiry; 4
 Verification executed: 149 backend tests on H2 and 149 on isolated MySQL, 37 frontend unit/component tests, five real browser workflows, clean lint/TypeScript and successful production build. Browser coverage includes mobile/desktop, light/dark, CRUD/dashboard, CSRF, expired sessions and account switching. Application database fingerprints stayed unchanged during backend MySQL tests. Build output, SDKs, env credentials and browser artifacts remain ignored. No commits or pushes were executed.
 
 Registration origin fix: Next development requests can use localhost internally while the browser uses 127.0.0.1. The proxy compares the browser Origin with the incoming Host (or explicit FRONTEND_ORIGIN), ignores forwarded-host headers and still rejects foreign origins. Seven proxy tests cover this behavior. Verified a valid same-origin/CSRF request reaches backend field validation (400 for an empty body), while a foreign origin remains 403. All 37 frontend tests passed; no test account was created in the application database for this check.
+
+## Milestone 5: advanced features and deployment preparation
+
+### Files and architecture
+
+| Files | Purpose |
+| --- | --- |
+| savings/SavingsGoal.java, SavingsContribution.java, ContributionKind.java | Owned target and immutable allocation history entities |
+| savings/*Repository.java, SavingsService.java, SavingsController.java, savings/dto/* | Paginated CRUD/history, atomic allocations and validated DTOs |
+| db/migration/V5__add_savings_goals.sql, V6__add_user_preferences_and_session_version.sql | New tables, relationships, defaults and constraints without editing old migrations |
+| user/*, user/dto/PreferencesRequest.java, PasswordChangeRequest.java | Saved theme/MYR display and authenticated password changes |
+| security/SessionVersionFilter.java, ProxyAuthenticationFilter.java, ProductionConfiguration.java | Revoke old authentication; authenticate Next service; fail closed on unsafe production configuration |
+| transaction/TransactionCsvService.java, TransactionExportController.java | Owner-filtered streaming UTF-8 CSV with spreadsheet-safe text |
+| dashboard/dto/MonthComparisonResponse.java and existing dashboard service/controller | Exact current/prior month totals and deltas |
+| health/HealthController.java | Minimal liveness and database readiness |
+| frontend/src/components/savings/*, analytics/*, settings/security-preferences.tsx | Real goal/history/forms, analytics and account security UI |
+| frontend/src/components/common/money-preferences.tsx and auth provider | Account-level exact RM/MYR formatting and persisted theme |
+| frontend/src/lib/* and API proxy | New runtime schemas, validators, endpoints and safe CSV download |
+| frontend/scripts/check-node.cjs | Explain unsupported Node versions before npm scripts run |
+| Dockerfile, frontend/Dockerfile, application-prod.yml, deploy/*.env.example | Separate non-root container and production configuration templates |
+| docs/ARCHITECTURE.md, DEPLOYMENT.md, SECURITY_REVIEW.md | Final request/schema/API map, hosting trade-offs and review/release limitations |
+
+Tests cover new APIs, sessions/security, upgrade preservation, concurrency, CSV, frontend forms/preferences and real browser workflows. Existing shared UI/hooks are reused.
+
+### Java and database concepts
+
+BigDecimal performs exact decimal addition/subtraction/division. Contribution amounts are positive; kind determines addition or subtraction. Saved amount, history insertion and validation share one @Transactional service operation. An insufficient withdrawal or overflow throws InvalidRequestException and rolls back the whole operation.
+
+@Lock(PESSIMISTIC_WRITE) asks the database to lock an owned goal row until the transaction ends. Two simultaneous withdrawals cannot both spend the same original balance. Updates/deletes acquire the same lock. The history table stores balanceAfter so each successful operation can be inspected; ordinary APIs cannot rewrite a historical entry.
+
+@ManyToOne links goals to users and contributions to goals. Foreign keys preserve relationships; ON DELETE CASCADE removes only a deleted goal's history. CHECK constraints protect signs/types in SQL too. V5/V6 are new Flyway files; migrations already applied are immutable. Existing users get safe defaults. Goal status/progress are derived instead of accepting a client-reported balance.
+
+CSV export uses a Writer and pages of 500 records instead of loading the entire table. A repeatable-read transaction gives the export one consistent snapshot. Quoting embedded quotes/newlines and escaping spreadsheet formula prefixes prevents descriptions being executed as formulas. UTF-8/BOM supports non-ASCII category names; exact decimals use toPlainString.
+
+A Java record is a concise immutable DTO. Generic SavingsPage<T> represents the same pagination structure for goals and history without duplicating fields. Jakarta annotations validate money/string/date ranges before service execution. All record IDs still require owner-scoped lookup; existence alone never grants access.
+
+Password changes compare the current password through PasswordEncoder.matches, encode the new value and increment passwordVersion. SecurityUser captures that version at login. A OncePerRequestFilter rejects a principal when its version no longer matches the persisted user, so all older sessions expire on their next request. Profile/preferences/password updates lock the user row to avoid overwriting concurrent password state.
+
+### Frontend interaction
+
+Goal/contribution forms use React Hook Form + Zod, display field/server errors, disable pending submissions and invalidate the signed-in owner's finance queries on success. A contribution dialog pages actual history. Failed withdrawals keep the form/history visible. Goal calculations and analytics values come from Spring; Recharts converts only drawing coordinates to Number.
+
+Settings persists preferences through the API. AuthProvider synchronizes the saved theme and MoneyDisplayContext; useMoney formats exact decimals as RM or MYR. Both are the same currency. Password changes clear cached auth and return to login after the server invalidates sessions. CSV download uses a Blob/object URL, never localStorage, and exports all matching owned records rather than only the table page.
+
+Analytics reuses monthly/category/budget endpoints and adds one comparison endpoint. January compares with December of the previous year. Empty data shows zeros/empty states from persisted queries; there are no fabricated growth figures.
+
+### Production preparation and debugging
+
+Spring @Profile("prod") selects TLS/cookie/logging restrictions separately from loopback development. @Configuration validation prevents startup with insecure cookies, a non-verified MySQL URL or missing/placeholder service secret. The Next deployment flag similarly requires a pinned HTTPS origin and secret. The shared service key authenticates the proxy, but does not replace user sessions, ownership or CSRF.
+
+Docker uses a build stage and smaller non-root runtime. Health checks expose UP/DOWN only. A healthy process is not proof of HTTPS, backups or business correctness. Use one backend instance until choosing shared session storage; never assume a container makes in-memory sessions persistent.
+
+Use README's Java 21/Node 24, MySQL and two-server setup. A 503 usually means Spring is stopped, a wrong BACKEND_URL, or incomplete production variables. A 403 may mean stale CSRF, origin mismatch or wrong proxy key. A 401 after password change is intentional. An invalid allocation is 400; foreign goals are 404. Windows cannot replace a running JAR: stop the owning backend before packaging. Do not reset MySQL to fix a build or credential problem.
+
+See ARCHITECTURE.md for exact APIs/relationships, DEPLOYMENT.md for migration/backup/hosting trade-offs, and SECURITY_REVIEW.md for deployment requirements. No cloud deployment, paid resources, commits or pushes are performed by these instructions.
+
+### Executed Milestone 5 verification
+
+Java 21: 168 tests passed on H2 and 168 on isolated Docker MySQL, including new V4-to-V6 preservation and concurrent-withdrawal/export-boundary tests. Frontend: 44 tests and six actual browser workflows passed. ESLint, TypeScript, JAR, Next production and both Docker builds passed. Local container smoke checks verified non-root users, readiness, stylesheet serving and origin/CSRF integration. The production frontend npm audit reported zero known vulnerabilities.
+
+The final standalone start helper copies static files into the generated standalone server directory and selects loopback/port without the unsupported next start warning. It is exercised by the real browser suite. Original records survived local V5/V6 startup after an ignored backup; no test financial records were inserted into the personal database. No deployment, staging, commits or pushes occurred.

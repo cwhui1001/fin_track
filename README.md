@@ -1,4 +1,4 @@
-# FinTrack - Milestone 4
+# FinTrack - Milestone 5
 
 Personal finance REST API using Java 21, Spring Boot, Spring Data JPA, Maven, MySQL 8, and Flyway. Includes categorized transactions, monthly expense budgets, and real-data financial dashboards. Includes session-based authentication, CSRF protection, and per-user financial isolation. Includes a responsive Next.js frontend with authenticated finance workflows.
 
@@ -424,3 +424,78 @@ Milestone 4 verification: **149 backend tests passed on H2 and 149 on Docker MyS
 - Empty account: choose the transaction/budget month and check filters. Legacy NULL-owner rows remain quarantined.
 - Cannot delete a category: delete its transactions/budgets first. Referenced-category conflicts are shown in the confirmation dialog.
 - Keep env files, node_modules, .next, next-env.d.ts, TypeScript build info, browser reports and test screenshots out of Git. Commit only the placeholder .env.example.
+
+## Milestone 5: advanced features and deployment preparation
+
+The app now includes Savings goals and Analytics navigation, allocation history, safe CSV download, saved theme/MYR display settings and password changes. See [final architecture and API/schema overview](docs/ARCHITECTURE.md), [deployment options and procedure](docs/DEPLOYMENT.md), and [security review](docs/SECURITY_REVIEW.md).
+
+Savings goals track allocations only: contributing/withdrawing does **not** change transaction balance or budget spending. Progress, remaining amount and completion are calculated by Java BigDecimal. Withdrawals cannot exceed saved funds; concurrent writes lock the goal. Goal deletion removes its history after confirmation.
+
+Settings saves Light/Dark/System and RM/MYR display preference to the account. MYR remains the only monetary currency; there is no exchange-rate conversion. Password changes require the current password, a different strong new password and sign out all sessions. Sign in again afterwards.
+
+Transactions offers **Export CSV**, applying the current search/category/type/date filters to all matching owned records, beyond the visible page. Text is quoted and protected against spreadsheet formula prefixes; amounts use exact cents, dates are ISO, encoding is UTF-8 with BOM. Analytics includes monthly income/expenses, savings trends, highest expense categories, budget utilization and prior-month comparisons, using backend data.
+
+### Run the complete app
+
+Use the existing Run locally and Frontend startup sections: Java 21/Spring on 8081, Docker MySQL on 3307, Node 24/Next on 3000. Stop the backend before Maven replaces its JAR on Windows. Normal startup applies V5/V6 automatically; back up important data first. Applied V1-V4 are unchanged.
+
+Frontend npm scripts now check Node >=22.13 before dev/build/test/lint/start, explaining how to select Node 24 instead of failing inside Tailwind. Keep BACKEND_URL at http://127.0.0.1:8081 for local use. Production-only templates under deploy/ must not be used as local credentials.
+
+For a production build while a development server is running, use a separate output directory:
+
+```powershell
+$env:FINTRACK_BUILD_DIR = '.next-verify'
+npm --prefix frontend run build
+# Keep that variable set for npm --prefix frontend start.
+# Unset it when returning to the ordinary development output:
+Remove-Item Env:FINTRACK_BUILD_DIR -ErrorAction SilentlyContinue
+```
+
+The normal build also generates standalone output for the frontend Docker image. Do not expose the local server publicly or enable production configuration without its HTTPS/TLS/secret requirements.
+
+### Expanded verification
+
+Run Java tests with Java 21, then frontend lint/typecheck/test/build with Node 24 as documented above. Playwright now runs both the original finance workflows and the savings/CSV/preferences/password workflow. It creates synthetic accounts only: point it at a separate test backend/schema, using the earlier three-terminal instructions. Never point browser tests at your personal database.
+
+The new V4-to-V6 preservation test uses a **fourth fresh empty schema**, separate from API and earlier migration schemas:
+
+```sql
+CREATE DATABASE fintrack_advanced_migration_test_run1;
+GRANT ALL PRIVILEGES ON fintrack_advanced_migration_test_run1.* TO 'fintrack'@'%';
+```
+
+```powershell
+$env:ADVANCED_MIGRATION_TEST_DB_URL = 'jdbc:mysql://127.0.0.1:3307/fintrack_advanced_migration_test_run1?connectionTimeZone=UTC'
+# TEST_DB_USERNAME/TEST_DB_PASSWORD and other isolated URLs follow the earlier MySQL section.
+.\mvnw.cmd verify
+Remove-Item Env:ADVANCED_MIGRATION_TEST_DB_URL -ErrorAction SilentlyContinue
+```
+
+Use a new empty migration schema for each run. Tests refuse database names without _test and never reset the working volume. Logs/reports/SDKs/test databases and backup contents are not source files.
+
+### Deployment and limitations
+
+Dockerfiles and development/production profiles are prepared; no hosting platform has been selected. Review Vercel versus containers, env/secret handling, HTTPS, health checks, migration sequencing and backup/restore in [DEPLOYMENT.md](docs/DEPLOYMENT.md) before approving any deployment.
+
+Sessions remain in-memory and require a deliberate scaling strategy. Public hosting also needs gateway abuse controls, real TLS/database trust, a supported dependency baseline and current image/JVM scanning, monitoring and verified backups. Password recovery/email verification, automatic savings transfers and currency conversion are not implemented.
+
+
+### Milestone 5 verification results (2026-11-29)
+
+| Check | Executed result |
+| --- | --- |
+| Java 21 H2 suite | 168 passed, zero failures/errors/skips |
+| Docker MySQL 8 suite + three isolated migration scenarios | 168 passed, zero failures/errors/skips |
+| Vitest unit/component/API tests | 44 passed |
+| Playwright against real Spring/MySQL and standalone Next | 6 passed |
+| ESLint / TypeScript | Passed |
+| Maven executable JAR / Next production build | Passed |
+| Java and Next Docker image builds | Passed |
+| Local container runtime smoke | Health, frontend and stylesheet 200; valid-origin registration reaches validation (400 for empty body), foreign origin 403; both runtimes non-root |
+| Production frontend npm audit | Zero known vulnerabilities reported |
+
+Verification used four dedicated MySQL test schemas. The application database stayed unchanged during these tests. Before restoring local startup, an ignored SQL backup was created; normal V5/V6 migration then preserved all existing finance and core user records. The local backend was restored on port 8081. No personal financial rows were created or deleted by verification.
+
+The production start script now launches Next's standalone server and copies its static assets, supports --port and FINTRACK_BUILD_DIR, and defaults to loopback. Temporary browser/container servers were stopped; the ordinary local backend remains available.
+
+See [the eight proposed commits with exact PowerShell commands](docs/MILESTONE_5_COMMITS.md). No staging, commits, pushes, cloud resources or deployment were executed.
