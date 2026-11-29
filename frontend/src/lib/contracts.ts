@@ -12,6 +12,7 @@ export const transactionSchema = z.object({
 });
 export const userSchema = z.object({
   id, name: z.string(), email: z.string().email(), createdAt: z.string(), updatedAt: z.string(),
+  theme: z.enum(["LIGHT","DARK","SYSTEM"]).default("SYSTEM"), defaultCurrency: z.literal("MYR").default("MYR"), currencyDisplay: z.enum(["SYMBOL","CODE"]).default("SYMBOL"),
 });
 export const budgetSchema = z.object({
   id, category: categorySchema, year: z.number().int(), month: z.number().int(),
@@ -50,3 +51,21 @@ export interface TransactionFilters {
   fromDate?: string; toDate?: string; sortBy?: string; direction?: "ASC" | "DESC";
 }
 export interface BudgetFilters { page?: number; size?: number; year?: number; month?: number; categoryId?: string }
+
+export const goalSchema = z.object({
+  id, name: z.string(), targetAmount: money, savedAmount: money, targetDate: z.string(), description: z.string(),
+  remainingAmount: money, progressPercentage: money, status: z.enum(["ACTIVE","COMPLETED"]),
+});
+export const contributionSchema = z.object({
+  id, kind: z.enum(["CONTRIBUTION","WITHDRAWAL"]), amount: money, balanceAfter: money, note: z.string(), createdAt: z.string(),
+});
+export const comparisonSchema = z.object({
+  year: z.number().int(), month: z.number().int(), previousYear: z.number().int(), previousMonth: z.number().int(),
+  income: money, expenses: money, savings: money, previousIncome: money, previousExpenses: money, previousSavings: money,
+  incomeChange: money, expensesChange: money, savingsChange: money,
+});
+export type Goal = z.infer<typeof goalSchema>;
+export type Contribution = z.infer<typeof contributionSchema>;
+export interface GoalInput { name: string; targetAmount: string; targetDate: string; description: string }
+export interface ContributionInput { kind: "CONTRIBUTION" | "WITHDRAWAL"; amount: string; note: string }
+export interface PreferencesInput { theme: "LIGHT" | "DARK" | "SYSTEM"; defaultCurrency: "MYR"; currencyDisplay: "SYMBOL" | "CODE" }

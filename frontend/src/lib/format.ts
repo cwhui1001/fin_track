@@ -1,6 +1,6 @@
 // Modern Intl formats decimal strings without a floating-point conversion; the cast is types-only.
-export function money(value: number | string) {
-  return new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR", minimumFractionDigits: 2 }).format(value as number);
+export function money(value: number | string, currencyDisplay: "symbol" | "code" = "symbol") {
+  return new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR", currencyDisplay, minimumFractionDigits: 2 }).format(value as number);
 }
 export function compactMoney(value: number) {
   return new Intl.NumberFormat("en-MY", { notation: "compact", maximumFractionDigits: 1 }).format(value);
@@ -19,7 +19,7 @@ export function dateLabel(date: string) {
 }
 export function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice(0, 2).map(value => value[0]).join("").toUpperCase(); }
 export function safeRedirect(path: string | null) {
-  return ["/dashboard", "/transactions", "/categories", "/budgets", "/settings"].includes(path || "") ? path! : "/dashboard";
+  return ["/dashboard", "/transactions", "/categories", "/budgets", "/savings", "/analytics", "/settings"].includes(path || "") ? path! : "/dashboard";
 }
 
 export function percentage(value: number | string) {

@@ -34,3 +34,12 @@ export type TransactionValues = z.infer<typeof transactionFormSchema>;
 export type CategoryValues = z.infer<typeof categoryFormSchema>;
 export type BudgetValues = z.infer<typeof budgetFormSchema>;
 export type ProfileValues = z.infer<typeof profileSchema>;
+
+export const goalFormSchema = z.object({ name: z.string().trim().min(1, "Enter a goal name.").max(100), targetAmount: amountSchema, targetDate: dateSchema, description: z.string().trim().max(1000) });
+export const contributionFormSchema = z.object({ kind: z.enum(["CONTRIBUTION","WITHDRAWAL"]), amount: amountSchema, note: z.string().trim().max(255) });
+export const passwordChangeSchema = z.object({ currentPassword: credential, newPassword: passwordSchema, confirmPassword: z.string() })
+  .refine(value => value.newPassword === value.confirmPassword, { path: ["confirmPassword"], message: "Passwords don't match." })
+  .refine(value => value.newPassword !== value.currentPassword, { path: ["newPassword"], message: "Choose a different password." });
+export type GoalValues = z.infer<typeof goalFormSchema>;
+export type ContributionValues = z.infer<typeof contributionFormSchema>;
+export type PasswordChangeValues = z.infer<typeof passwordChangeSchema>;

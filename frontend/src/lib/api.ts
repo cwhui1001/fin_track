@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { parse as parseLossless } from "lossless-json";
 import { budgetSchema, categorySchema, monthlySchema, pageSchema, spendingSchema, summarySchema,
+  goalSchema, contributionSchema, comparisonSchema, type GoalInput, type ContributionInput, type PreferencesInput,
   transactionSchema, userSchema, type BudgetFilters, type BudgetInput, type CategoryInput,
   type TransactionFilters, type TransactionInput } from "@/lib/contracts";
 
@@ -80,6 +81,36 @@ export function queryString(filters: object = {}) {
 const transactionPage = pageSchema(transactionSchema);
 const budgetPage = pageSchema(budgetSchema);
 export const api = {
+  goals: (page: number, signal?: AbortSignal) => request("/savings-goals" + queryString({ page, size: 12 }), { schema: pageSchema(goalSchema), signal }),
+  saveGoal: (body: GoalInput, id?: number) => request("/savings-goals" + (id ? "/" + id : ""), { method: id ? "PUT" : "POST", body, schema: goalSchema }),
+  deleteGoal: (id: number) => request("/savings-goals/" + id, { method: "DELETE" }),
+  allocate: (id: number, body: ContributionInput) => request("/savings-goals/" + id + "/contributions", { method: "POST", body, schema: goalSchema }),
+  history: (id: number, page: number, signal?: AbortSignal) => request("/savings-goals/" + id + "/contributions" + queryString({ page, size: 10 }), { schema: pageSchema(contributionSchema), signal }),
+  preferences: (body: PreferencesInput) => request("/v1/users/me/preferences", { method: "PUT", body, schema: userSchema }),
+  changePassword: async (body: { currentPassword: string; newPassword: string }) => {
+    try { await request("/v1/users/me/password", { method: "PUT", body, protected: false }); }
+    catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        if (await api.me() === null) unauthorizedListeners.forEach(listener => listener());
+        else throw new ApiError(401, "Your current password is incorrect.");
+      }
+      throw error;
+    }
+    resetCsrf();
+  },
+  comparison: (year: number, month: number, signal?: AbortSignal) => request("/dashboard/comparison" + queryString({ year, month }), { schema: comparisonSchema, signal }),
+  exportCsv: async (filters: TransactionFilters) => {
+    let response: Response;
+    try { response = await fetch("/api/transactions/export" + queryString(filters), { credentials: "include", cache: "no-store" }); }
+    catch { throw new ApiError(0, "We couldn't connect. Please try again."); }
+    if (!response.ok) {
+      if (response.status === 401) unauthorizedListeners.forEach(listener => listener());
+      let message = "Could not export transactions. Please try again.";
+      try { const body = await response.json(); if (typeof body.detail === "string") message = body.detail; } catch {}
+      throw new ApiError(response.status, message);
+    }
+    return response.blob();
+  },
   me: async (signal?: AbortSignal) => {
     try { return await request("/v1/auth/me", { schema: userSchema, protected: false, signal }); }
     catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
