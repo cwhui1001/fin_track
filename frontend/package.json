@@ -8,12 +8,19 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1",
+    "start": "node scripts/start.cjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "predev": "node scripts/check-node.cjs",
+    "prebuild": "node scripts/check-node.cjs",
+    "prestart": "node scripts/check-node.cjs",
+    "pretest": "node scripts/check-node.cjs",
+    "prelint": "node scripts/check-node.cjs",
+    "pretypecheck": "node scripts/check-node.cjs",
+    "pretest:e2e": "node scripts/check-node.cjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.0",

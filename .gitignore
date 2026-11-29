@@ -5,3 +5,8 @@ target/
 .vscode/
 *.iml
 *.log
+
+# Local deployment secrets (templates are safe to track).
+deploy/*.env
+deploy/*.env.local
+backups/
