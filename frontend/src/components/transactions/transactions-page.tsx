@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { Download, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { Transaction } from "@/lib/contracts";
@@ -18,6 +18,7 @@ import { TransactionTable } from "@/components/transactions/transaction-table";
 
 export function TransactionsPage() {
   const categories = useCategories(); const { invalidate } = useFinance();
+  const [exporting, setExporting] = useState(false);
   const [page, setPage] = useState(0); const [size, setSize] = useState(10);
   const [search, setSearch] = useState(""); const [debounced, setDebounced] = useState("");
   const [categoryId, setCategoryId] = useState(""); const [type, setType] = useState("");
@@ -36,7 +37,11 @@ export function TransactionsPage() {
   const clear = () => { setSearch(""); setCategoryId(""); setType(""); setFromDate(""); setToDate(""); setPage(0); };
   const filtered = search || categoryId || type || fromDate || toDate;
   return <div className="page-enter"><PageHeader eyebrow="Your activity" title="Transactions" description="Every little detail, all in one place."
-    action={<Button onClick={() => setDialog({})}><Plus />Add transaction</Button>} />
+    action={<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={exporting || invalidDates} onClick={() => {
+      setExporting(true); void api.exportCsv({fromDate,toDate,categoryId,type,search:debounced}).then(blob => {
+        const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="fintrack-transactions.csv";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }).catch(error=>toast.error(error.message)).finally(()=>setExporting(false));
+    }}><Download />{exporting ? "Exporting..." : "Export CSV"}</Button><Button onClick={() => setDialog({})}><Plus />Add transaction</Button></div>} />
     <Card><div className="flex flex-wrap gap-3 border-b p-4 sm:p-5"><div className="relative min-w-48 flex-1"><Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" /><Input aria-label="Search transactions" placeholder="Search transactions..." className="pl-10" maxLength={255} value={search} onChange={event => change(setSearch, event.target.value)} /></div>
       <div className="flex items-center gap-2 text-muted-foreground"><SlidersHorizontal className="size-4" /><span className="sr-only">Filters</span></div>
       <select aria-label="Filter by category" className="select h-11! max-w-52" value={categoryId} onChange={event => change(setCategoryId, event.target.value)}><option value="">All categories</option>{categories.data?.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
