@@ -34,6 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 public abstract class FinanceApiTestSupport {
     protected static final String TEST_PASSWORD = "Aa!9" + UUID.randomUUID();
     private static final String TEST_HASH = new BCryptPasswordEncoder(4).encode(TEST_PASSWORD);
+    @Autowired protected com.fintrack.savings.SavingsGoalRepository goalRepository;
     @Autowired protected ObjectMapper mapper;
     @Autowired protected TransactionRepository repository;
     @Autowired protected CategoryRepository categoryRepository;
@@ -54,6 +55,7 @@ public abstract class FinanceApiTestSupport {
                 "jdbc:mysql://[^/]+/[a-zA-Z0-9_]*_test[a-zA-Z0-9_]*(?:\\?.*)?")) {
             throw new IllegalStateException("MySQL integration tests require a dedicated database containing _test in its name");
         }
+        goalRepository.deleteAll();
         budgetRepository.deleteAll();
         repository.deleteAll();
         categoryRepository.deleteAll();

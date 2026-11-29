@@ -44,6 +44,19 @@ describe("same-origin fixed-upstream proxy", () => {
     expect(response.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it("fails closed for incomplete production configuration", async () => {
+    vi.stubEnv("FINTRACK_DEPLOYMENT", "production");
+    const response = await proxyRequest(new Request("http://localhost:3000/api/categories"), ["categories"]);
+    expect(response.status).toBe(503);expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("adds only the server-side proxy secret and preserves CSV headers", async () => {
+    vi.stubEnv("FINTRACK_PROXY_SECRET", "test-only-server-secret");
+    fetchMock.mockResolvedValueOnce(new Response("CSV", { headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=export.csv" } }));
+    const response = await proxyRequest(new Request("http://localhost:3000/api/transactions/export", { headers: { "X-FinTrack-Proxy-Key": "forged" } }), ["transactions", "export"]);
+    expect((fetchMock.mock.calls[0][1].headers as Headers).get("x-fintrack-proxy-key")).toBe("test-only-server-secret");
+    expect(response.headers.get("content-disposition")).toContain("export.csv");
+    expect(await response.text()).toBe("CSV");
+  });
   it("blocks unsupported endpoints and invalid upstream configuration", async () => {
     expect((await proxyRequest(new Request("http://localhost:3000/api/admin"), ["admin"])).status).toBe(404);
     vi.stubEnv("BACKEND_URL", "not a url");
